@@ -490,10 +490,14 @@ function syncDashboardFilterOptions() {
     _dashFilterLastRowsRef = allScoreRows;
   }
 
-  const dataSig = `${allScoreRows.length}|${allScoreRows[0]?.term || ""}|${allScoreRows[allScoreRows.length - 1]?.term || ""}`;
+  const dataSig = `${allScoreRows.length}|${allScoreRows[0]?.term || ""}|${allScoreRows[allScoreRows.length - 1]?.term || ""}|${typeof activeCbtExamTerm !== "undefined" ? activeCbtExamTerm : ""}`;
   if (_dashFilterTermSig !== dataSig || !tSel.options || tSel.options.length <= 1) {
     const currentTermVal = tSel.value;
     const terms = [...new Set(allScoreRows.map(r => r.term).filter(Boolean))].sort();
+    if (typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) {
+      const hasMatch = typeof findMatchingAdminTerm === "function" && findMatchingAdminTerm(terms, activeCbtExamTerm);
+      if (!hasMatch) terms.unshift(activeCbtExamTerm);
+    }
 
     tSel.innerHTML = `<option value="">All Terms (${terms.length} terms)</option>` +
       terms.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
@@ -4425,6 +4429,7 @@ async function setAdminCbtActiveTerm(newTerm) {
   }
 
   adminManuallySelectedTerm = false;
+  adminManuallySelectedCbtFilterTerm = false;
   updateAdminCbtTermUI();
   if (typeof syncAdminViewsToActiveTerm === "function") syncAdminViewsToActiveTerm();
 
@@ -4661,10 +4666,60 @@ function getSubSubject(sub) {
   return "General";
 }
 
+let adminManuallySelectedCbtFilterTerm = false;
+
+function matchesCbtSubmissionTerm(sub, targetTerm) {
+  if (!targetTerm) return true;
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normTarget = norm(targetTerm);
+  if (!normTarget) return true;
+
+  const subTerm = norm(sub.termName || sub.term || "");
+  const subTitle = norm(sub.title || "");
+
+  if (subTerm) {
+    if (subTerm === normTarget) return true;
+    const isFirstTest = normTarget.includes("firsttest");
+    const isMidTerm = normTarget.includes("midterm");
+    const isFirstTerm = normTarget.includes("firstterm") && !isFirstTest && !isMidTerm;
+    const isSecondTerm = normTarget.includes("secondterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+    const isThirdTerm = normTarget.includes("thirdterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+    if (isFirstTest && subTerm.includes("firsttest")) return true;
+    if (isMidTerm && subTerm.includes("midterm")) return true;
+    if (isFirstTerm && subTerm.includes("firstterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    if (isSecondTerm && subTerm.includes("secondterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    if (isThirdTerm && subTerm.includes("thirdterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    return false;
+  }
+
+  return subTitle.includes(normTarget);
+}
+
 function populateCbtFilterOptions() {
+  const termSelect = $("cbtFilterTerm");
   const classSelect = $("cbtFilterClass");
   const subjectSelect = $("cbtFilterSubject");
   if (!classSelect || !subjectSelect) return;
+
+  if (termSelect) {
+    const currentTerm = termSelect.value;
+    const termSet = new Set(Array.isArray(savedCbtTerms) ? savedCbtTerms : []);
+    if (typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) termSet.add(activeCbtExamTerm);
+    allCbtSubmissions.forEach(sub => {
+      if (sub.termName && sub.termName.trim()) termSet.add(sub.termName.trim().toUpperCase());
+    });
+    const sortedTerms = Array.from(termSet);
+    termSelect.innerHTML = `<option value="">All terms</option>` + sortedTerms.map(t => `
+      <option value="${esc(t)}">${esc(t)}</option>
+    `).join("");
+
+    if (adminManuallySelectedCbtFilterTerm && (currentTerm === "" || sortedTerms.includes(currentTerm))) {
+      termSelect.value = currentTerm;
+    } else if (typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) {
+      const matched = typeof findMatchingAdminTerm === "function" ? findMatchingAdminTerm(sortedTerms, activeCbtExamTerm) : activeCbtExamTerm;
+      termSelect.value = matched || activeCbtExamTerm;
+    }
+  }
 
   const currentClass = classSelect.value;
   const currentSubject = subjectSelect.value;
@@ -4729,12 +4784,15 @@ function extractCbtSubmissionDateYmd(rawDate, useLocalTimezone = false) {
 }
 
 function filterCbtSubmissions() {
+  const termFilter = ($("cbtFilterTerm")?.value || "").trim();
   const classFilter = ($("cbtFilterClass")?.value || "").trim().toLowerCase();
   const subjectFilter = ($("cbtFilterSubject")?.value || "").trim().toLowerCase();
   const dateFilter = ($("cbtFilterDate")?.value || "").trim();
   const query = ($("cbtFilterSearch")?.value || "").trim().toLowerCase();
 
   cbtFilteredSubmissions = allCbtSubmissions.filter(sub => {
+    if (termFilter && !matchesCbtSubmissionTerm(sub, termFilter)) return false;
+
     if (classFilter) {
       const subCls = getSubClass(sub).toLowerCase();
       const titleLower = (sub.title || "").toLowerCase();
@@ -4771,6 +4829,14 @@ function filterCbtSubmissions() {
 }
 
 function resetCbtFilters() {
+  adminManuallySelectedCbtFilterTerm = false;
+  if ($("cbtFilterTerm")) {
+    const tOpts = Array.from($("cbtFilterTerm").options).map(o => o.value).filter(Boolean);
+    const matched = (typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm && typeof findMatchingAdminTerm === "function")
+      ? findMatchingAdminTerm(tOpts, activeCbtExamTerm)
+      : "";
+    $("cbtFilterTerm").value = matched || "";
+  }
   if ($("cbtFilterClass")) $("cbtFilterClass").value = "";
   if ($("cbtFilterSubject")) $("cbtFilterSubject").value = "";
   if ($("cbtFilterDate")) $("cbtFilterDate").value = "";
@@ -6710,6 +6776,12 @@ if ($("cbtBulkDownloadQuestionsBtn")) {
 }
 
 // ── CBT Submissions Filters & Pagination Event Wiring ──
+if ($("cbtFilterTerm")) {
+  $("cbtFilterTerm").onchange = () => {
+    adminManuallySelectedCbtFilterTerm = true;
+    filterCbtSubmissions();
+  };
+}
 if ($("cbtFilterClass")) $("cbtFilterClass").onchange = filterCbtSubmissions;
 if ($("cbtFilterSubject")) $("cbtFilterSubject").onchange = filterCbtSubmissions;
 if ($("cbtFilterDate")) $("cbtFilterDate").onchange = filterCbtSubmissions;
@@ -6792,22 +6864,23 @@ function syncAdminViewsToActiveTerm() {
     }
   }
 
+  // Sync CBT Submissions filter term
+  if (!adminManuallySelectedCbtFilterTerm && $("cbtFilterTerm")) {
+    if (typeof populateCbtFilterOptions === "function") populateCbtFilterOptions();
+    if (typeof filterCbtSubmissions === "function") filterCbtSubmissions();
+  }
+
   if (adminManuallySelectedTerm || !Array.isArray(allScoreRows) || !allScoreRows.length) return;
   const terms = [...new Set(allScoreRows.map(r => r.term).filter(Boolean))].sort();
+  if (!findMatchingAdminTerm(terms, activeCbtExamTerm)) {
+    terms.unshift(activeCbtExamTerm);
+  }
   const matched = findMatchingAdminTerm(terms, activeCbtExamTerm);
   if (matched && adminCurrentTerm !== matched) {
     adminCurrentTerm = matched;
     scoresCurrentPage = 1;
-    const tSel = $("dashFilterTerm");
-    if (tSel && terms.includes(matched)) tSel.value = matched;
-    const convSel = document.getElementById("convTermSelect");
-    if (convSel && terms.includes(matched)) {
-      convSel.value = matched;
-      if (typeof refreshConversionUI === "function") refreshConversionUI();
-    }
-    if (typeof updateAdminTermTabs === "function") updateAdminTermTabs();
-    if (typeof buildAdminFilters === "function") buildAdminFilters();
-    if (typeof applyScoreFilters === "function") applyScoreFilters();
+    _dashFilterTermSig = "";
+    if (typeof buildAdminTermTabs === "function") buildAdminTermTabs();
     if ($("paneDashboard") && $("paneDashboard").style.display !== "none" && typeof renderExecutiveDashboard === "function") {
       renderExecutiveDashboard();
     }
@@ -7604,6 +7677,10 @@ async function pushCachedScoresToCloud() {
 
 function buildAdminTermTabs() {
   const terms = [...new Set(allScoreRows.map(r => r.term).filter(Boolean))].sort();
+  if (typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) {
+    const hasMatch = typeof findMatchingAdminTerm === "function" && findMatchingAdminTerm(terms, activeCbtExamTerm);
+    if (!hasMatch) terms.unshift(activeCbtExamTerm);
+  }
   const $tabs = $("scoresTermTabs");
   $tabs.innerHTML = "";
 

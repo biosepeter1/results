@@ -917,6 +917,7 @@ function doSignOut() {
   activeFilteredRows = [];
   currentTerm = null;
   teacherManuallySelectedTerm = false;
+  teacherManuallySelectedMyExamsTerm = false;
   currentPage = 1;
 
   // Clear teacher session and active tab from localStorage
@@ -954,6 +955,9 @@ function doSignOut() {
 function buildTermTabs() {
   const scoped = scopedRows();
   const terms = [...new Set(scoped.map(r => r.term).filter(Boolean))].sort();
+  if (activeCbtExamTerm && !findMatchingTeacherTerm(terms, activeCbtExamTerm)) {
+    terms.unshift(activeCbtExamTerm);
+  }
   const $tabs = $("termTabs");
   $tabs.innerHTML = "";
 
@@ -2240,13 +2244,22 @@ function updateTeacherCbtDefaultsUI() {
 let activeCbtExamTerm = "MID TERM EXAMINATION";
 
 function syncTeacherScoresToActiveTerm() {
-  if (teacherManuallySelectedTerm || !teacher || !Array.isArray(allRows) || !allRows.length) return;
+  if (!teacher) return;
+  if (!teacherManuallySelectedMyExamsTerm && $("tCbtMyExamsTermFilter") && typeof renderTeacherSubmissions === "function") {
+    renderTeacherSubmissions();
+  }
+  if (teacherManuallySelectedTerm || !Array.isArray(allRows) || !allRows.length) return;
   const scoped = scopedRows();
   const terms = [...new Set(scoped.map(r => r.term).filter(Boolean))].sort();
-  if (!terms.length) return;
-  const matched = findMatchingTeacherTerm(terms, activeCbtExamTerm);
-  if (matched && currentTerm !== matched) {
-    currentTerm = matched;
+  const hasMatch = findMatchingTeacherTerm(terms, activeCbtExamTerm);
+  if (!hasMatch && activeCbtExamTerm) {
+    currentTerm = activeCbtExamTerm;
+    currentPage = 1;
+    buildTermTabs();
+    return;
+  }
+  if (hasMatch && currentTerm !== hasMatch) {
+    currentTerm = hasMatch;
     currentPage = 1;
     updateTabs();
     buildFilters();
@@ -5777,14 +5790,80 @@ $("tCbtSubmitBtn").onclick = async () => {
   $("tCbtSubmitBtn").textContent = "🚀 Submit Exam to School Admin";
 };
 
+let teacherManuallySelectedMyExamsTerm = false;
+
+function matchesTeacherSubmissionTerm(sub, targetTerm) {
+  if (!targetTerm) return true;
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normTarget = norm(targetTerm);
+  if (!normTarget) return true;
+
+  const subTerm = norm(sub.termName || sub.term || "");
+  const subTitle = norm(sub.title || "");
+
+  if (subTerm) {
+    if (subTerm === normTarget) return true;
+    const isFirstTest = normTarget.includes("firsttest");
+    const isMidTerm = normTarget.includes("midterm");
+    const isFirstTerm = normTarget.includes("firstterm") && !isFirstTest && !isMidTerm;
+    const isSecondTerm = normTarget.includes("secondterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+    const isThirdTerm = normTarget.includes("thirdterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+    if (isFirstTest && subTerm.includes("firsttest")) return true;
+    if (isMidTerm && subTerm.includes("midterm")) return true;
+    if (isFirstTerm && subTerm.includes("firstterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    if (isSecondTerm && subTerm.includes("secondterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    if (isThirdTerm && subTerm.includes("thirdterm") && !subTerm.includes("firsttest") && !subTerm.includes("midterm")) return true;
+    return false;
+  }
+
+  return subTitle.includes(normTarget);
+}
+
 // Load previous submissions by this teacher
 function renderTeacherSubmissions() {
-  if (!teacherSubmissions.length) {
-    $("tCbtMyExamsTbody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">No exams submitted yet. Parse questions above and click "Submit Exam" to send to the admin.</td></tr>`;
+  const termFilterSel = $("tCbtMyExamsTermFilter");
+  let activeFilterTerm = "";
+
+  if (termFilterSel) {
+    const prevVal = termFilterSel.value;
+    const termSet = new Set();
+    if (activeCbtExamTerm) termSet.add(activeCbtExamTerm);
+    (teacherSubmissions || []).forEach(sub => {
+      if (sub.termName && sub.termName.trim()) termSet.add(sub.termName.trim().toUpperCase());
+    });
+    const sortedTerms = Array.from(termSet);
+    termFilterSel.innerHTML = `<option value="">All terms</option>` + sortedTerms.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+
+    if (teacherManuallySelectedMyExamsTerm && (prevVal === "" || sortedTerms.includes(prevVal))) {
+      termFilterSel.value = prevVal;
+    } else if (activeCbtExamTerm) {
+      const matched = findMatchingTeacherTerm(sortedTerms, activeCbtExamTerm) || activeCbtExamTerm;
+      termFilterSel.value = matched;
+    }
+    activeFilterTerm = (termFilterSel.value || "").trim();
+
+    if (!termFilterSel.dataset.wired) {
+      termFilterSel.dataset.wired = "1";
+      termFilterSel.onchange = () => {
+        teacherManuallySelectedMyExamsTerm = true;
+        renderTeacherSubmissions();
+      };
+    }
+  }
+
+  const visibleSubs = activeFilterTerm
+    ? (teacherSubmissions || []).filter(sub => matchesTeacherSubmissionTerm(sub, activeFilterTerm))
+    : (teacherSubmissions || []);
+
+  if (!visibleSubs.length) {
+    const msg = activeFilterTerm
+      ? `No exams submitted for <strong>${esc(activeFilterTerm)}</strong> yet. Switch the term filter to "All terms" to view older submissions.`
+      : `No exams submitted yet. Parse questions above and click "Submit Exam" to send to the admin.`;
+    $("tCbtMyExamsTbody").innerHTML = `<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--text-muted)">${msg}</td></tr>`;
     return;
   }
 
-  $("tCbtMyExamsTbody").innerHTML = teacherSubmissions.map(sub => {
+  $("tCbtMyExamsTbody").innerHTML = visibleSubs.map(sub => {
     const qCount = (Array.isArray(sub.questions) && sub.questions.length > 0) ? sub.questions.length : (Number(sub.numberOfQuestions) || Number(sub.totalQuestions) || 0);
     const rawDate = sub.launchDate || sub.examDate || sub.startDate;
     let launchDisplay = "27 Oct 2026";

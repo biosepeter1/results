@@ -1552,10 +1552,16 @@
             </div>
           </div>
 
-          <!-- CBT Filters: Class | Subject | Search -->
+          <!-- CBT Filters: Term | Class | Subject | Search -->
           <div class="filters-container"
             style="padding:12px 16px;background:var(--surface-alt,rgba(255,255,255,0.02));border-bottom:1px solid var(--border)">
             <div class="filters-row" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+              <div class="filter-control" style="flex:1.15;min-width:175px">
+                <label for="cbtFilterTerm">EXAM TERM</label>
+                <select id="cbtFilterTerm">
+                  <option value="">All terms</option>
+                </select>
+              </div>
               <div class="filter-control" style="flex:1;min-width:140px">
                 <label for="cbtFilterClass">CLASS</label>
                 <select id="cbtFilterClass">
