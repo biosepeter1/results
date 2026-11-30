@@ -5772,12 +5772,16 @@ function buildExportData(sub) {
   const endTime = sub.endTime || sub.gateClose || "20:00";
   const shuffle = typeof sub.shuffle === "boolean" ? sub.shuffle : true;
 
-  const questions = (sub.questions || []).map((q, qIdx) => {
+  const stripOptPrefix = (typeof stripCbtOptionPrefix === "function")
+    ? stripCbtOptionPrefix
+    : (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
+  const disambigRes = (typeof disambiguateCbtExportQuestions === "function")
+    ? disambiguateCbtExportQuestions(sub.questions || [])
+    : { questions: (sub.questions || []), disambiguatedCount: 0 };
+
+  const questions = disambigRes.questions.map((q, qIdx) => {
     const qId = q._id?.$oid || q.id || generateObjectId();
     const rawOpts = Array.isArray(q.options) ? q.options : (q.optionStrings || []);
-    // Strip any leading "A. " / "B) " / "(C) " prefixes that may have leaked into option text
-    // (older submissions submitted before the teacher-side prefix-strip fix).
-    const stripOptPrefix = (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
     const plainOpts = rawOpts.map(o => {
       const raw = (typeof o === "object" && o !== null && o.text !== undefined) ? o.text : String(o);
       return stripOptPrefix(raw);
@@ -5863,13 +5867,73 @@ function buildExportData(sub) {
     }
   ];
 
-  return { exams, questions };
+  return { exams, questions, disambiguatedCount: disambigRes.disambiguatedCount };
 }
 
-function downloadSubmissionExamsJson(docId) {
+function summarizeSubmissionQuality(sub) {
+  const audit = (typeof auditCbtQuestions === "function")
+    ? auditCbtQuestions((sub && sub.questions) || [])
+    : { unanswered: [], prefixLeaks: [], badOptionCounts: [], duplicateOptions: [], identicalDuplicates: [], sharedStemGroups: [], duplicateStemExtrasCount: 0 };
+  const label = [getSubSubject(sub), getSubClass(sub)].filter(Boolean).join(" ") || (sub && sub.title) || "Exam";
+  const criticalParts = [];
+  if (audit.unanswered.length) {
+    criticalParts.push(`no answer at Q${audit.unanswered.join(", Q")}`);
+  }
+  if (audit.badOptionCounts.length) {
+    criticalParts.push(`option count ≠ 4 at Q${audit.badOptionCounts.map(x => `${x.qNum}(${x.count})`).join(", Q")}`);
+  }
+  if (audit.duplicateOptions.length) {
+    criticalParts.push(`duplicate option inside Q${audit.duplicateOptions.map(x => x.qNum).join(", Q")}`);
+  }
+  if (audit.identicalDuplicates.length) {
+    criticalParts.push(`identical Q+options at ${audit.identicalDuplicates.map(x => `Q${x.qNum}=Q${x.firstQNum}`).join(", ")}`);
+  }
+  const suspiciousShortShared = audit.sharedStemGroups.filter(g => String(g.stem || "").trim().length < 15);
+  if (suspiciousShortShared.length) {
+    criticalParts.push(`possible truncated duplicate text at Q${suspiciousShortShared.map(g => g.qNums.join("/")).join(", Q")}`);
+  }
+  return { label, audit, criticalLine: criticalParts.length ? `• ${label}: ${criticalParts.join("; ")}` : "" };
+}
+
+function confirmCbtExportIfNeeded(subs, totalDisambiguated) {
+  const list = Array.isArray(subs) ? subs : [];
+  const criticalLines = [];
+  let computedDisambig = 0;
+
+  list.forEach(sub => {
+    const res = summarizeSubmissionQuality(sub);
+    if (res.criticalLine) criticalLines.push(res.criticalLine);
+    computedDisambig += res.audit.duplicateStemExtrasCount || 0;
+  });
+
+  const disambigCount = (typeof totalDisambiguated === "number") ? totalDisambiguated : computedDisambig;
+  if (criticalLines.length > 0 && typeof confirm === "function") {
+    const previewList = criticalLines.slice(0, 6).join("\n");
+    const more = criticalLines.length > 6 ? `\n...and ${criticalLines.length - 6} more exam(s)` : "";
+    const proceed = confirm(
+      `⚠️ Question Data Alert Before Compass Export:\n\n${previewList}${more}\n\n` +
+      `Click Cancel to open Preview & fix these questions first, or OK to download anyway.`
+    );
+    if (!proceed) return false;
+  }
+
+  if (disambigCount > 0 && typeof showToast === "function") {
+    showToast({
+      type: "info",
+      title: "Repeated Stems Auto-Labeled",
+      message: `Added unique suffixes like (2) / (3) to ${disambigCount} repeated question stem${disambigCount === 1 ? "" : "s"} on export so your CBT App imports every question without dropping any.`,
+      duration: 6500
+    });
+  }
+  return true;
+}
+
+async function downloadSubmissionExamsJson(docId) {
   const sub = allCbtSubmissions.find(s => s.docId === docId);
   if (!sub) return;
-  const { exams } = buildExportData(sub);
+  await ensureSubmissionQuestions(sub);
+  const { exams, disambiguatedCount } = buildExportData(sub);
+  if (!confirmCbtExportIfNeeded([sub], disambiguatedCount)) return;
   triggerJsonDownload(buildCbtExportFilename(sub, "exams"), exams);
 }
 
@@ -5933,9 +5997,11 @@ function buildBulkExportData(subs) {
   const mergedQuestions = [];
   const seenExamIds = new Set();
   const seenQuestionIds = new Set();
+  let totalDisambiguated = 0;
 
   (subs || []).forEach(sub => {
-    const { exams, questions } = buildExportData(sub);
+    const { exams, questions, disambiguatedCount } = buildExportData(sub);
+    totalDisambiguated += (disambiguatedCount || 0);
     const examDoc = exams && exams[0];
     if (!examDoc) return;
 
@@ -5964,7 +6030,7 @@ function buildBulkExportData(subs) {
     mergedExams.push(examDoc);
   });
 
-  return { mergedExams, mergedQuestions };
+  return { mergedExams, mergedQuestions, totalDisambiguated };
 }
 
 function buildBulkCbtExportFilename(subs, kind, totalQuestions) {
@@ -5987,7 +6053,8 @@ async function downloadSubmissionQuestionsJson(docId) {
   const sub = allCbtSubmissions.find(s => s.docId === docId);
   if (!sub) return;
   await ensureSubmissionQuestions(sub);
-  const { questions } = buildExportData(sub);
+  const { questions, disambiguatedCount } = buildExportData(sub);
+  if (!confirmCbtExportIfNeeded([sub], disambiguatedCount)) return;
   triggerJsonDownload(buildCbtExportFilename(sub, "questions"), questions);
 }
 
@@ -5995,7 +6062,8 @@ async function downloadSubmissionBothJson(docId) {
   const sub = allCbtSubmissions.find(s => s.docId === docId);
   if (!sub) return;
   await ensureSubmissionQuestions(sub);
-  const { exams, questions } = buildExportData(sub);
+  const { exams, questions, disambiguatedCount } = buildExportData(sub);
+  if (!confirmCbtExportIfNeeded([sub], disambiguatedCount)) return;
   triggerJsonDownload(buildCbtExportFilename(sub, "exams"), exams);
   setTimeout(() => {
     triggerJsonDownload(buildCbtExportFilename(sub, "questions"), questions);
@@ -6044,7 +6112,8 @@ async function downloadBulkCbtJson(mode = "both") {
     }
 
     if (btnBoth) btnBoth.textContent = "⏳ Building JSON files...";
-    const { mergedExams, mergedQuestions } = buildBulkExportData(selectedSubs);
+    const { mergedExams, mergedQuestions, totalDisambiguated } = buildBulkExportData(selectedSubs);
+    if (!confirmCbtExportIfNeeded(selectedSubs, totalDisambiguated)) return;
     const totalQ = mergedQuestions.length;
 
     const examsFilename = buildBulkCbtExportFilename(selectedSubs, "exams", totalQ);
@@ -6143,16 +6212,23 @@ async function openCBTPreview(docId) {
   if ($("cbtPreviewMarks")) $("cbtPreviewMarks").value = subMarks;
   if ($("cbtPreviewShuffle")) $("cbtPreviewShuffle").checked = sub.shuffle !== false;
 
-  const timeD = `${sub.startTime || sub.gateOpen || "08:00"} – ${sub.endTime || sub.gateClose || "20:00"}`;
-  const shufD = sub.shuffle !== false ? "🔀 Shuffled" : "Sequential";
-  let displayLaunch = launchDateVal;
-  try {
-    displayLaunch = new Date(launchDateVal + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-  } catch (e) { }
-
-  // Populate Assigned Cohort Arms (Admin Only)
+  // Populate Class selector & Assigned Cohort Arms (Admin Only)
   const classInfo = resolveCbtClass(sub.className || "");
-  const availableArms = classInfo.armsDetail || (classInfo.arms || []).map((id, idx) => ({ id, name: `Arm ${idx + 1}` }));
+  const classSelect = $("cbtPreviewClass");
+  if (classSelect && typeof CBT_CONFIG !== "undefined" && CBT_CONFIG.classes) {
+    const classNames = Object.keys(CBT_CONFIG.classes);
+    if (classNames.length) {
+      classSelect.innerHTML = classNames.map(cName =>
+        `<option value="${esc(cName)}">${esc(cName)}</option>`
+      ).join("");
+    }
+    classSelect.value = classInfo.name;
+    classSelect.onchange = () => {
+      const nextInfo = resolveCbtClass(classSelect.value);
+      renderCbtPreviewArmsCheckboxes(nextInfo, nextInfo.arms || []);
+      updateCbtScheduleSummaryPillFromInputs(nextInfo, (nextInfo.arms || []).length);
+    };
+  }
 
   let currentSelectedArms = [];
   if (Array.isArray(sub.selectedArms) && sub.selectedArms.length > 0) {
@@ -6163,66 +6239,110 @@ async function openCBTPreview(docId) {
     currentSelectedArms = (classInfo.arms || []).map(String);
   }
 
-  const armsContainer = $("cbtPreviewArmsContainer");
-  if (armsContainer) {
-    if (!availableArms.length) {
-      armsContainer.innerHTML = `<span style="font-size:12px;color:var(--text-muted)">No specific arms configured for class "${esc(sub.className || 'Unknown')}".</span>`;
-    } else {
-      armsContainer.innerHTML = availableArms.map(a => {
-        const isChecked = currentSelectedArms.includes(String(a.id));
-        return `
-          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;background:var(--surface-alt);border:1px solid var(--border);padding:4px 10px;border-radius:4px;cursor:pointer;user-select:none">
-            <input type="checkbox" class="cbt-admin-arm-checkbox" value="${esc(a.id)}" ${isChecked ? 'checked' : ''} style="cursor:pointer;accent-color:var(--accent)">
-            <span>${esc(a.name)}</span>
-          </label>
-        `;
-      }).join("");
-    }
-  }
-
-  const totalArmsCount = (classInfo.arms || []).length;
-  const selArmsCount = currentSelectedArms.length;
-  const armsPill = (totalArmsCount > 0 && selArmsCount >= totalArmsCount) ? "All Arms" : `${selArmsCount} Arm${selArmsCount === 1 ? '' : 's'}`;
-
-  if ($("cbtScheduleSummaryPill")) {
-    $("cbtScheduleSummaryPill").textContent = `📅 ${displayLaunch} · ${timeD} · ${shufD} · 🎯 ${armsPill}`;
-  }
+  renderCbtPreviewArmsCheckboxes(classInfo, currentSelectedArms);
+  updateCbtScheduleSummaryPillFromInputs(classInfo, currentSelectedArms.length);
   if ($("cbtScheduleAccordion")) {
     $("cbtScheduleAccordion").open = false;
   }
 
-  // ── Data-quality warning banner ──────────────────────────────────────────
-  // Count questions that have no correct answer set so the admin is alerted
-  // before downloading for Compass. These questions will export with an empty
-  // correctAnswer and should be fixed inside the preview before downloading.
-  const stripOptPrefixPreview = (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
-  let unansweredCount = 0;
-  let prefixLeakCount = 0;
-  (sub.questions || []).forEach(q => {
-    const hasAnswer = !!(q.correctAnswer || q.correctLetter);
-    if (!hasAnswer) unansweredCount++;
-    // Detect option text that still starts with a letter prefix (old data)
-    const rawOpts = Array.isArray(q.options) ? q.options : (q.optionStrings || []);
-    rawOpts.forEach(o => {
-      const text = (typeof o === "object" && o !== null && o.text !== undefined) ? o.text : String(o);
-      if (/^\(?\s*[A-Ea-e]\s*[\.\)]/.test(text)) prefixLeakCount++;
-    });
-  });
-  const warnBanner = $("cbtPreviewQualityWarn");
-  if (warnBanner) {
-    if (unansweredCount > 0 || prefixLeakCount > 0) {
-      const parts = [];
-      if (unansweredCount > 0) parts.push(`⚠️ <strong>${unansweredCount}</strong> question${unansweredCount === 1 ? "" : "s"} have no correct answer — fix before exporting`);
-      if (prefixLeakCount > 0) parts.push(`🔧 <strong>${prefixLeakCount}</strong> option${prefixLeakCount === 1 ? "" : "s"} with letter-prefix detected (auto-stripped on export)`);
-      warnBanner.innerHTML = parts.join(" &nbsp;|&nbsp; ");
-      warnBanner.style.display = "flex";
-    } else {
-      warnBanner.style.display = "none";
-    }
-  }
+  renderCbtPreviewQualityWarning(sub);
 
   renderCBTPreviewQuestions();
   $("cbtPreviewModal").classList.add("open");
+}
+
+function renderCbtPreviewArmsCheckboxes(classInfo, selectedArmIds) {
+  const armsContainer = $("cbtPreviewArmsContainer");
+  if (!armsContainer) return;
+  const detailList = Array.isArray(classInfo.armsDetail) ? classInfo.armsDetail : [];
+  const detailById = new Map(detailList.map(a => [String(a.id), a.name]));
+  const orderedArmIds = Array.from(new Set([
+    ...detailList.map(a => String(a.id)),
+    ...(Array.isArray(classInfo.arms) ? classInfo.arms.map(String) : [])
+  ]));
+  const availableArms = orderedArmIds.map((id, idx) => ({
+    id,
+    name: detailById.get(id) || `Arm ${idx + 1}`
+  }));
+  const selectedSet = new Set((selectedArmIds || []).map(String));
+
+  if (!availableArms.length) {
+    armsContainer.innerHTML = `<span style="font-size:12px;color:var(--text-muted)">No specific arms configured for class "${esc(classInfo.name || 'Unknown')}".</span>`;
+    return;
+  }
+  armsContainer.innerHTML = availableArms.map(a => {
+    const isChecked = selectedSet.has(String(a.id));
+    return `
+      <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;background:var(--surface-alt);border:1px solid var(--border);padding:4px 10px;border-radius:4px;cursor:pointer;user-select:none">
+        <input type="checkbox" class="cbt-admin-arm-checkbox" value="${esc(a.id)}" ${isChecked ? 'checked' : ''} style="cursor:pointer;accent-color:var(--accent)">
+        <span>${esc(a.name)}</span>
+      </label>
+    `;
+  }).join("");
+}
+
+function updateCbtScheduleSummaryPillFromInputs(classInfo, selectedCount) {
+  const pill = $("cbtScheduleSummaryPill");
+  if (!pill) return;
+  const launchVal = $("cbtPreviewLaunchDate")?.value || "2026-10-27";
+  const timeD = `${$("cbtPreviewGateOpen")?.value || "08:00"} – ${$("cbtPreviewGateClose")?.value || "20:00"}`;
+  const shufD = ($("cbtPreviewShuffle") ? $("cbtPreviewShuffle").checked : true) ? "🔀 Shuffled" : "Sequential";
+  const durVal = parseInt($("cbtPreviewDuration")?.value, 10) || 40;
+  let displayLaunch = launchVal;
+  try {
+    displayLaunch = new Date(launchVal + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  } catch (e) { }
+  const totalArmsCount = (classInfo && classInfo.arms) ? classInfo.arms.length : 0;
+  const selArmsCount = typeof selectedCount === "number" ? selectedCount : totalArmsCount;
+  const armsPill = (totalArmsCount > 0 && selArmsCount >= totalArmsCount) ? "All Arms" : `${selArmsCount} Arm${selArmsCount === 1 ? '' : 's'}`;
+  const clsLabel = (classInfo && classInfo.name) ? `${classInfo.name} · ` : "";
+  pill.textContent = `📅 ${displayLaunch} · ${timeD} · ${shufD} · ⏳ ${durVal}m · 🏫 ${clsLabel}${armsPill}`;
+}
+
+function renderCbtPreviewQualityWarning(sub) {
+  const warnBanner = $("cbtPreviewQualityWarn");
+  if (!warnBanner || !sub) return;
+  const audit = (typeof auditCbtQuestions === "function")
+    ? auditCbtQuestions(sub.questions || [])
+    : null;
+  if (!audit) {
+    warnBanner.style.display = "none";
+    return;
+  }
+
+  const lines = [];
+  if (audit.unanswered.length > 0) {
+    lines.push(`⚠️ <strong>${audit.unanswered.length}</strong> question${audit.unanswered.length === 1 ? "" : "s"} have no valid correct answer (<strong>Q${audit.unanswered.join(", Q")}</strong>) — edit before exporting.`);
+  }
+  if (audit.badOptionCounts.length > 0) {
+    lines.push(`⚠️ <strong>${audit.badOptionCounts.length}</strong> question${audit.badOptionCounts.length === 1 ? "" : "s"} do not have 4 options (<strong>Q${audit.badOptionCounts.map(x => `${x.qNum} [${x.count}]`).join(", Q")}</strong>) — inspect for merged/leaked Answer lines.`);
+  }
+  if (audit.duplicateOptions.length > 0) {
+    lines.push(`⚠️ <strong>Duplicate option</strong> inside question (<strong>Q${audit.duplicateOptions.map(x => `${x.qNum}: "${esc(x.dupValues.join(", "))}"`).join("; Q")}</strong>) — fix so allowSameOptions=false won't conflict.`);
+  }
+  if (audit.identicalDuplicates.length > 0) {
+    lines.push(`⚠️ <strong>Identical duplicate question${audit.identicalDuplicates.length === 1 ? "" : "s"}</strong> (same text &amp; options: <strong>${audit.identicalDuplicates.map(x => `Q${x.qNum}=Q${x.firstQNum}`).join(", ")}</strong>) — review or delete duplicates.`);
+  }
+  if (audit.sharedStemGroups.length > 0) {
+    const groupText = audit.sharedStemGroups.map(g => `Q${g.qNums.join("/")}`).join(", ");
+    const hasShort = audit.sharedStemGroups.some(g => String(g.stem || "").trim().length < 15);
+    const note = hasShort
+      ? `short/truncated stems detected — please review text`
+      : `auto-labeled (2), (3) on export so CBT App won't drop any`;
+    lines.push(`🔧 <strong>${audit.duplicateStemExtrasCount}</strong> repeated question stem${audit.duplicateStemExtrasCount === 1 ? "" : "s"} (<strong>${esc(groupText)}</strong>) — ${note}.`);
+  }
+  if (audit.prefixLeaks.length > 0) {
+    lines.push(`🔧 <strong>${audit.prefixLeaks.length}</strong> question${audit.prefixLeaks.length === 1 ? "" : "s"} have letter-prefixed options (<strong>Q${audit.prefixLeaks.join(", Q")}</strong>) — auto-stripped on export.`);
+  }
+
+  if (lines.length > 0) {
+    warnBanner.style.flexDirection = "column";
+    warnBanner.style.gap = "4px";
+    warnBanner.innerHTML = lines.map(l => `<div>${l}</div>`).join("");
+    warnBanner.style.display = "flex";
+  } else {
+    warnBanner.style.display = "none";
+  }
 }
 
 let adminEditingQIdx = null;
@@ -6243,6 +6363,7 @@ async function saveAdminQuestionsToCloud(msg) {
       allCbtSubmissions[idx].numberOfQuestions = qCount;
     }
     renderCBTSubmissions();
+    renderCbtPreviewQualityWarning(activePreviewSubmission);
 
     const notice = $("cbtPreviewNotice");
     if (notice) {
@@ -6506,7 +6627,10 @@ function renderCBTPreviewQuestions() {
           return;
         }
         const optInputs = document.querySelectorAll(".admin-opt-input");
-        const newOptions = Array.from(optInputs).map(inp => (inp.value || "").trim());
+        const cleanAdminOpt = (typeof stripCbtOptionPrefix === "function")
+          ? stripCbtOptionPrefix
+          : (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
+        const newOptions = Array.from(optInputs).map(inp => cleanAdminOpt(inp.value || ""));
         const selectedLetter = currentAdminEditingCorrectLetter || "A";
         const correctIdx = ["A", "B", "C", "D"].indexOf(selectedLetter);
         const newCorrect = (correctIdx >= 0 && newOptions[correctIdx]) ? newOptions[correctIdx] : newOptions[0];
@@ -6517,6 +6641,14 @@ function renderCBTPreviewQuestions() {
 
         const targetQ = activePreviewSubmission.questions[qIdx];
         targetQ.text = newText;
+        if (typeof splitCbtPassageAndPrompt === "function") {
+          const splitRes = splitCbtPassageAndPrompt(newText);
+          targetQ.passage = splitRes.passage;
+          targetQ.prompt = splitRes.prompt;
+        } else {
+          targetQ.passage = "";
+          targetQ.prompt = newText;
+        }
         targetQ.options = newOptions;
         targetQ.optionStrings = newOptions;
         targetQ.correctAnswer = newCorrect;
@@ -6584,45 +6716,11 @@ if ($("cbtPreviewAddQuestionBtn")) {
   };
 }
 
-// Save schedule and assigned arms changes from within the preview modal (Admin Only)
+// Save schedule, class, and assigned arms changes from within the preview modal (Admin Only)
 if ($("cbtPreviewSaveScheduleBtn")) {
   $("cbtPreviewSaveScheduleBtn").onclick = async () => {
-    if (!activePreviewSubmission) return;
-    const newLaunch = $("cbtPreviewLaunchDate")?.value || "2026-10-27";
-    const newGateOpen = $("cbtPreviewGateOpen")?.value || "08:00";
-    const newGateClose = $("cbtPreviewGateClose")?.value || "20:00";
-    const newDuration = parseInt($("cbtPreviewDuration")?.value, 10) || 40;
-    const newMarks = parseFloat($("cbtPreviewMarks")?.value) || adminCbtDefaults.marksPerQuestion || 0.4;
-    const newShuffle = $("cbtPreviewShuffle") ? $("cbtPreviewShuffle").checked : true;
-
-    activePreviewSubmission.marksPerQuestion = newMarks;
-    (activePreviewSubmission.questions || []).forEach(q => {
-      q.points = newMarks;
-    });
-
-    // Collect updated assigned arms (Admin exclusive)
-    const classInfo = resolveCbtClass(activePreviewSubmission.className || "");
-    const armCheckboxes = document.querySelectorAll(".cbt-admin-arm-checkbox");
-    let checkedArms = [];
-    if (armCheckboxes.length > 0) {
-      checkedArms = Array.from(armCheckboxes).filter(cb => cb.checked).map(cb => cb.value);
-    }
-    // If admin left all unchecked or no checkboxes, default to all class arms
-    if (checkedArms.length === 0 && classInfo && Array.isArray(classInfo.arms)) {
-      checkedArms = [...classInfo.arms];
-    }
-
-    activePreviewSubmission.launchDate = newLaunch;
-    activePreviewSubmission.examDate = newLaunch;
-    activePreviewSubmission.startTime = newGateOpen;
-    activePreviewSubmission.endTime = newGateClose;
-    activePreviewSubmission.gateOpen = newGateOpen;
-    activePreviewSubmission.gateClose = newGateClose;
-    activePreviewSubmission.duration = newDuration;
-    activePreviewSubmission.durationMinutes = newDuration;
-    activePreviewSubmission.shuffle = newShuffle;
-    activePreviewSubmission.selectedArms = checkedArms;
-    activePreviewSubmission.arm = checkedArms.map(a => ({ "$oid": a }));
+    const synced = syncPreviewInputsToActiveSubmission();
+    if (!synced) return;
 
     const btn = $("cbtPreviewSaveScheduleBtn");
     btn.disabled = true;
@@ -6633,49 +6731,47 @@ if ($("cbtPreviewSaveScheduleBtn")) {
 
       const subIdx = allCbtSubmissions.findIndex(s => s.docId === activePreviewSubmission.docId);
       if (subIdx >= 0) {
-        allCbtSubmissions[subIdx].selectedArms = checkedArms;
+        allCbtSubmissions[subIdx].className = synced.classInfo.name;
+        allCbtSubmissions[subIdx].classId = synced.classInfo.id;
+        allCbtSubmissions[subIdx].selectedArms = synced.checkedArms;
         allCbtSubmissions[subIdx].arm = activePreviewSubmission.arm;
-        allCbtSubmissions[subIdx].launchDate = newLaunch;
-        allCbtSubmissions[subIdx].examDate = newLaunch;
-        allCbtSubmissions[subIdx].startTime = newGateOpen;
-        allCbtSubmissions[subIdx].endTime = newGateClose;
-        allCbtSubmissions[subIdx].gateOpen = newGateOpen;
-        allCbtSubmissions[subIdx].gateClose = newGateClose;
-        allCbtSubmissions[subIdx].duration = newDuration;
-        allCbtSubmissions[subIdx].durationMinutes = newDuration;
-        allCbtSubmissions[subIdx].marksPerQuestion = newMarks;
-        allCbtSubmissions[subIdx].shuffle = newShuffle;
+        allCbtSubmissions[subIdx].launchDate = synced.newLaunch;
+        allCbtSubmissions[subIdx].examDate = synced.newLaunch;
+        allCbtSubmissions[subIdx].startTime = synced.newGateOpen;
+        allCbtSubmissions[subIdx].endTime = synced.newGateClose;
+        allCbtSubmissions[subIdx].gateOpen = synced.newGateOpen;
+        allCbtSubmissions[subIdx].gateClose = synced.newGateClose;
+        allCbtSubmissions[subIdx].duration = synced.newDuration;
+        allCbtSubmissions[subIdx].durationMinutes = synced.newDuration;
+        allCbtSubmissions[subIdx].marksPerQuestion = synced.newMarks;
+        allCbtSubmissions[subIdx].shuffle = synced.newShuffle;
         allCbtSubmissions[subIdx].questions = activePreviewSubmission.questions;
       }
 
-      // Update modal header duration display
+      // Update modal header metadata and summary pill
       const resolvedSubName = (activePreviewSubmission.subjectName && activePreviewSubmission.subjectName !== "—" && activePreviewSubmission.subjectName !== "-")
         ? activePreviewSubmission.subjectName
         : ((typeof resolveCbtSubject === "function" ? resolveCbtSubject(activePreviewSubmission.title || "").name : "") || "Biology");
       if ($("cbtPreviewModalMeta")) {
-        $("cbtPreviewModalMeta").textContent = `Teacher: ${activePreviewSubmission.teacherName || "Staff"} · Subject: ${resolvedSubName} · Class: ${activePreviewSubmission.className || "All"} · Duration: ${newDuration} mins · Marks/Q: ${newMarks} · Total: ${(activePreviewSubmission.questions || []).length} questions`;
+        $("cbtPreviewModalMeta").textContent = `Teacher: ${activePreviewSubmission.teacherName || "Staff"} · Subject: ${resolvedSubName} · Class: ${activePreviewSubmission.className || "All"} · Duration: ${synced.newDuration} mins · Marks/Q: ${synced.newMarks} · Total: ${(activePreviewSubmission.questions || []).length} questions`;
       }
 
-      if ($("cbtScheduleSummaryPill")) {
-        const timeD = `${newGateOpen} – ${newGateClose}`;
-        const shufD = newShuffle ? "🔀 Shuffled" : "Sequential";
-        let displayLaunch = newLaunch;
-        try {
-          displayLaunch = new Date(newLaunch + "T00:00:00").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
-        } catch (e) { }
-        const totalArmsCount = (classInfo.arms || []).length;
-        const selArmsCount = checkedArms.length;
-        const armsPill = (totalArmsCount > 0 && selArmsCount >= totalArmsCount) ? "All Arms" : `${selArmsCount} Arm${selArmsCount === 1 ? '' : 's'}`;
-        $("cbtScheduleSummaryPill").textContent = `📅 ${displayLaunch} · ${timeD} · ${shufD} · ⏳ ${newDuration}m · 🎯 ${armsPill}`;
-      }
+      renderCbtPreviewArmsCheckboxes(synced.classInfo, synced.checkedArms);
+      updateCbtScheduleSummaryPillFromInputs(synced.classInfo, synced.checkedArms.length);
+
       btn.textContent = "✓ Saved!";
       setTimeout(() => {
         btn.textContent = "💾 Save Settings & Arms";
         btn.disabled = false;
       }, 1500);
-      renderCBTSubmissions();
+      if (typeof populateCbtFilterOptions === "function") populateCbtFilterOptions();
+      if (typeof filterCbtSubmissions === "function") {
+        filterCbtSubmissions();
+      } else {
+        renderCBTSubmissions();
+      }
     } catch (err) {
-      alert("Could not update schedule and arms in cloud: " + err.message);
+      alert("Could not update class, schedule and arms in cloud: " + err.message);
       btn.textContent = "💾 Save Settings & Arms";
       btn.disabled = false;
     }
@@ -6685,31 +6781,64 @@ if ($("cbtPreviewSaveScheduleBtn")) {
 if ($("cbtPreviewSelectAllArmsBtn")) {
   $("cbtPreviewSelectAllArmsBtn").onclick = () => {
     document.querySelectorAll(".cbt-admin-arm-checkbox").forEach(cb => { cb.checked = true; });
+    const classInfo = resolveCbtClass($("cbtPreviewClass")?.value || activePreviewSubmission?.className || "");
+    updateCbtScheduleSummaryPillFromInputs(classInfo, (classInfo.arms || []).length);
   };
 }
 if ($("cbtPreviewClearArmsBtn")) {
   $("cbtPreviewClearArmsBtn").onclick = () => {
     document.querySelectorAll(".cbt-admin-arm-checkbox").forEach(cb => { cb.checked = false; });
+    const classInfo = resolveCbtClass($("cbtPreviewClass")?.value || activePreviewSubmission?.className || "");
+    updateCbtScheduleSummaryPillFromInputs(classInfo, 0);
   };
 }
 
 function syncPreviewInputsToActiveSubmission() {
-  if (!activePreviewSubmission) return;
-  if ($("cbtPreviewLaunchDate")?.value) {
-    activePreviewSubmission.launchDate = $("cbtPreviewLaunchDate").value;
-    activePreviewSubmission.examDate = $("cbtPreviewLaunchDate").value;
+  if (!activePreviewSubmission) return null;
+  const newLaunch = $("cbtPreviewLaunchDate")?.value || activePreviewSubmission.launchDate || activePreviewSubmission.examDate || "2026-10-27";
+  const newGateOpen = $("cbtPreviewGateOpen")?.value || activePreviewSubmission.gateOpen || activePreviewSubmission.startTime || "08:00";
+  const newGateClose = $("cbtPreviewGateClose")?.value || activePreviewSubmission.gateClose || activePreviewSubmission.endTime || "20:00";
+  const parsedDuration = parseInt($("cbtPreviewDuration")?.value, 10);
+  const newDuration = (!isNaN(parsedDuration) && parsedDuration > 0)
+    ? parsedDuration
+    : (activePreviewSubmission.duration || activePreviewSubmission.durationMinutes || 40);
+  const parsedMarks = parseFloat($("cbtPreviewMarks")?.value);
+  const newMarks = (!isNaN(parsedMarks) && parsedMarks > 0)
+    ? parsedMarks
+    : (activePreviewSubmission.marksPerQuestion || adminCbtDefaults.marksPerQuestion || 0.4);
+  const newShuffle = $("cbtPreviewShuffle") ? $("cbtPreviewShuffle").checked : (activePreviewSubmission.shuffle !== false);
+
+  const selectedClassName = $("cbtPreviewClass")?.value || activePreviewSubmission.className || "";
+  const classInfo = resolveCbtClass(selectedClassName);
+  const armCheckboxes = document.querySelectorAll(".cbt-admin-arm-checkbox");
+  let checkedArms = [];
+  if (armCheckboxes.length > 0) {
+    checkedArms = Array.from(armCheckboxes).filter(cb => cb.checked).map(cb => cb.value);
   }
-  if ($("cbtPreviewGateOpen")?.value) {
-    activePreviewSubmission.startTime = $("cbtPreviewGateOpen").value;
-    activePreviewSubmission.gateOpen = $("cbtPreviewGateOpen").value;
+  if (checkedArms.length === 0 && classInfo && Array.isArray(classInfo.arms)) {
+    checkedArms = [...classInfo.arms];
   }
-  if ($("cbtPreviewGateClose")?.value) {
-    activePreviewSubmission.endTime = $("cbtPreviewGateClose").value;
-    activePreviewSubmission.gateClose = $("cbtPreviewGateClose").value;
-  }
-  if ($("cbtPreviewShuffle")) {
-    activePreviewSubmission.shuffle = $("cbtPreviewShuffle").checked;
-  }
+
+  activePreviewSubmission.className = classInfo.name;
+  activePreviewSubmission.classId = classInfo.id;
+  activePreviewSubmission.launchDate = newLaunch;
+  activePreviewSubmission.examDate = newLaunch;
+  activePreviewSubmission.startTime = newGateOpen;
+  activePreviewSubmission.endTime = newGateClose;
+  activePreviewSubmission.gateOpen = newGateOpen;
+  activePreviewSubmission.gateClose = newGateClose;
+  activePreviewSubmission.duration = newDuration;
+  activePreviewSubmission.durationMinutes = newDuration;
+  activePreviewSubmission.marksPerQuestion = newMarks;
+  activePreviewSubmission.shuffle = newShuffle;
+  activePreviewSubmission.selectedArms = checkedArms;
+  activePreviewSubmission.arm = checkedArms.map(a => ({ "$oid": a }));
+  (activePreviewSubmission.questions || []).forEach(q => {
+    q.points = newMarks;
+    if (classInfo.id) q.class = { "$oid": classInfo.id };
+  });
+
+  return { classInfo, checkedArms, newLaunch, newGateOpen, newGateClose, newDuration, newMarks, newShuffle };
 }
 
 function closeCbtPreviewModal() {
@@ -6942,7 +7071,7 @@ function getConversionConfig() {
       try {
         finalRaw = JSON.stringify({ terms: cleanTerms });
         localStorage.setItem(SCORE_CONVERSION_KEY, finalRaw);
-      } catch (_) {}
+      } catch (_) { }
     }
     _convConfigCacheRaw = finalRaw;
     _convConfigCacheVal = { terms: cleanTerms };
@@ -8686,7 +8815,7 @@ async function getEffectiveOneSignalConfig() {
         const parsed = JSON.parse(raw);
         cfg = Object.assign({}, cfg || {}, parsed);
       }
-    } catch (e) {}
+    } catch (e) { }
   }
   // 3. Fallback to active input fields on admin screen
   const inputAppId = $("adminOneSignalAppId")?.value?.trim();
@@ -8782,7 +8911,7 @@ async function handleSaveAdminOneSignalConfig() {
     // 1. Immediately store in localStorage so it always works
     try {
       localStorage.setItem("onesignal_admin_config", JSON.stringify(payload));
-    } catch (e) {}
+    } catch (e) { }
 
     // 2. Persist to Supabase if available
     if (window.dbClient && typeof window.dbClient.saveOneSignalConfig === "function") {
@@ -9118,7 +9247,7 @@ function renderAdminAnnouncementsList() {
   }).join("");
 }
 
-window.handleDeleteAdminAnnouncement = async function(id) {
+window.handleDeleteAdminAnnouncement = async function (id) {
   if (!confirm("Are you sure you want to retract and delete this announcement? Teachers will no longer see it.")) {
     return;
   }

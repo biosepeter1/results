@@ -2272,14 +2272,27 @@
         style="background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 12px;flex-shrink:0">
         <summary
           style="font-size:12px;font-weight:700;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none">
-          <span style="display:inline-flex;align-items:center;gap:6px">⚙️ Exam Schedule &amp; Assigned Arms <span
-              style="font-size:11px;color:var(--accent);font-weight:normal">(Admin Configuration)</span></span>
-          <span id="cbtScheduleSummaryPill"
-            style="font-size:11px;background:var(--surface);border:1px solid var(--border);padding:2px 8px;border-radius:12px;color:var(--text-muted);font-weight:600">29
-            Oct 2026 · 08:00 – 20:00 · 🔀 Shuffled</span>
+          <span style="display:inline-flex;align-items:center;gap:6px">⚙️ Exam Schedule &amp; Assigned Arms <span <span
+              style="display:inline-flex;align-items:center;gap:6px">⚙️ Exam Schedule, Class &amp; Assigned Arms <span
+                style="font-size:11px;color:var(--accent);font-weight:normal">(Admin Configuration)</span></span>
+            <span id="cbtScheduleSummaryPill"
+              style="font-size:11px;background:var(--surface);border:1px solid var(--border);padding:2px 8px;border-radius:12px;color:var(--text-muted);font-weight:600">29
+              Oct 2026 · 08:00 – 20:00 · 🔀 Shuffled</span>
         </summary>
         <div
           style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:10px;align-items:end">
+          <div>
+            <label class="form-label" style="font-size:11px;color:var(--accent);font-weight:700">CLASS</label>
+            <select class="form-input" id="cbtPreviewClass"
+              style="padding:5px 8px;font-size:12px;font-weight:600;width:100%">
+              <option value="Year 7">Year 7</option>
+              <option value="Year 8">Year 8</option>
+              <option value="Year 9">Year 9</option>
+              <option value="Year 10">Year 10</option>
+              <option value="Year 11">Year 11</option>
+              <option value="Year 12">Year 12</option>
+            </select>
+          </div>
           <div>
             <label class="form-label" style="font-size:11px;color:var(--status-good);font-weight:700">LAUNCH
               DATE</label>
@@ -2633,8 +2646,9 @@
     onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js'"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js?v=4.8"></script>
-  <script src="js/cbt-catalog.js?v=5.2"></script>
-  <script src="js/admin.js?v=7.1"></script>
+  <script src="js/cbt-catalog.js?v=5.4"></script>
+  <script src="js/admin.js?v=7.2"></script>
+  <script src="js/admin.js?v=7.3"></script>
 </body>
 
 </html>

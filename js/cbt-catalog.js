@@ -49,7 +49,8 @@ const DEFAULT_CBT_SUBJECTS = {
   "Computer Hardware and GSM Repair": "6985dfe321fa2427ffc9c072",
   "Fashion Design and Garment making": "6985e01f21fa2427ffc9c07b",
   "Horticulture and Crop Production": "6985e03c21fa2427ffc9c07f",
-  "Social and Citizenship Studies": "6985e1d521fa2427ffc9c0b0"
+  "Social and Citizenship Studies": "6985e1d521fa2427ffc9c0b0",
+  "Digital Technologies": "698ae5b1b093510866fe608f"
 };
 
 const DEFAULT_CBT_TERMS = {
@@ -243,35 +244,47 @@ function resolveCbtClass(className) {
 
 function resolveCbtSubject(subjectName) {
   if (!subjectName) return { name: "Social Studies", id: (CBT_CONFIG.subjects["Social Studies"] || "6919f3f6a1f7894cb96a141d") };
-  const s = String(subjectName).trim().toLowerCase();
+  const s = String(subjectName).trim().toLowerCase().replace(/\s+/g, " ");
+  const canonicalTarget = (typeof SUBJECT_CANONICAL_ALIASES !== "undefined" && SUBJECT_CANONICAL_ALIASES[s]) || s;
 
-  // 1. Exact match against all catalog subjects
-  for (const [k, id] of Object.entries(CBT_CONFIG.subjects)) {
-    if (k.toLowerCase() === s) return { name: k, id };
-  }
-
-  // 2. Partial substring match against catalog subjects
+  // 1. Exact match (or exact canonical alias match) against all catalog subjects
   for (const [k, id] of Object.entries(CBT_CONFIG.subjects)) {
     const kLow = k.toLowerCase();
-    if (s.includes(kLow) || kLow.includes(s)) return { name: k, id };
+    if (kLow === s || kLow === canonicalTarget) return { name: k, id };
   }
 
-  // 3. Known aliases
+  // 2. Partial substring match sorted longest-key-first so compound names
+  //    ("Further Mathematics", "Social and Citizenship Studies", "Digital Technologies") win first
+  const entriesByLength = Object.entries(CBT_CONFIG.subjects).sort((a, b) => b[0].length - a[0].length);
+  for (const [k, id] of entriesByLength) {
+    const kLow = k.toLowerCase();
+    if (kLow.length >= 3 && (s.includes(kLow) || kLow.includes(s))) return { name: k, id };
+  }
+
+  // 3. Known aliases (word-bounded for short acronyms so "FIRST" never matches "IRS")
+  if (s.includes("digital tech") || s.includes("digital technolog")) {
+    return { name: "Digital Technologies", id: CBT_CONFIG.subjects["Digital Technologies"] || "698ae5b1b093510866fe608f" };
+  }
   if (s.includes("comput")) return { name: "Computer Studies", id: CBT_CONFIG.subjects["Computer Studies"] || "68c5508044dc59aedc899eab" };
+  if (s.includes("social and citizen") || s.includes("citizenship")) {
+    return { name: "Social and Citizenship Studies", id: CBT_CONFIG.subjects["Social and Citizenship Studies"] || "6985e1d521fa2427ffc9c0b0" };
+  }
   if (s.includes("social")) return { name: "Social Studies", id: CBT_CONFIG.subjects["Social Studies"] || "6919f3f6a1f7894cb96a141d" };
   if (s.includes("french")) return { name: "French Language", id: CBT_CONFIG.subjects["French Language"] || "68d290c4dccbf5227b8d79e0" };
   if (s.includes("yoruba")) return { name: "Yoruba Language", id: CBT_CONFIG.subjects["Yoruba Language"] || "68d29460dccbf5227b8d79ff" };
-  if (s.includes("cca") || s.includes("creative") || s.includes("cultural")) return { name: "Cultural and Creative Art", id: CBT_CONFIG.subjects["Cultural and Creative Art"] || "68d454ee902dbca0fec82766" };
+  if (/\bcca\b/.test(s) || s.includes("creative") || s.includes("cultural")) return { name: "Cultural and Creative Art", id: CBT_CONFIG.subjects["Cultural and Creative Art"] || "68d454ee902dbca0fec82766" };
+  if (s.includes("further math")) return { name: "Further Mathematics", id: CBT_CONFIG.subjects["Further Mathematics"] || "68d296e6dccbf5227b8d7a1b" };
   if (s.includes("math")) return { name: "Mathematics", id: CBT_CONFIG.subjects["Mathematics"] || "68acd2b5b81c01af321d0998" };
   if (s.includes("basic tech") || s.includes("technology")) return { name: "Basic Technology", id: CBT_CONFIG.subjects["Basic Technology"] || "6919eebea1f7894cb96a13b2" };
   if (s.includes("basic sci") || s.includes("intermediate sci") || s.includes("science")) return { name: "Basic Science", id: CBT_CONFIG.subjects["Basic Science"] || "6919eaa4a1f7894cb96a1343" };
   if (s.includes("business")) return { name: "Business Studies", id: CBT_CONFIG.subjects["Business Studies"] || "6919f342a1f7894cb96a1401" };
+  if (s.includes("literature")) return { name: "Literature in English", id: CBT_CONFIG.subjects["Literature in English"] || "68d04a5dc92e802af0bb8785" };
   if (s.includes("english")) return { name: "English Language", id: CBT_CONFIG.subjects["English Language"] || "68d04890c92e802af0bb876d" };
   if (s.includes("agric")) return { name: "Agricultural Science", id: CBT_CONFIG.subjects["Agricultural Science"] || "68d4544a902dbca0fec8274e" };
-  if (s.includes("phe") || s.includes("physical")) return { name: "Physical Health Education", id: CBT_CONFIG.subjects["Physical Health Education"] || "68c550a044dc59aedc899eb6" };
+  if (/\bphe\b/.test(s) || s.includes("physical")) return { name: "Physical Health Education", id: CBT_CONFIG.subjects["Physical Health Education"] || "68c550a044dc59aedc899eb6" };
   if (s.includes("civic")) return { name: "Civic Education", id: CBT_CONFIG.subjects["Civic Education"] || "68d2c7fddccbf5227b8d7bdf" };
-  if (s.includes("crs") || s.includes("christian")) return { name: "Christian Religious Studies", id: CBT_CONFIG.subjects["Christian Religious Studies"] || "68d404d8213f0bc29679c586" };
-  if (s.includes("irs") || s.includes("islamic")) return { name: "Islamic Religious Studies", id: CBT_CONFIG.subjects["Islamic Religious Studies"] || "68d404b1213f0bc29679c57c" };
+  if (/\bcrs\b/.test(s) || s.includes("christian")) return { name: "Christian Religious Studies", id: CBT_CONFIG.subjects["Christian Religious Studies"] || "68d404d8213f0bc29679c586" };
+  if (/\birs\b/.test(s) || s.includes("islamic")) return { name: "Islamic Religious Studies", id: CBT_CONFIG.subjects["Islamic Religious Studies"] || "68d404b1213f0bc29679c57c" };
   if (s.includes("history")) return { name: "History", id: CBT_CONFIG.subjects["History"] || "6919f571a1f7894cb96a1465" };
   if (s.includes("home econ")) return { name: "Home Economics", id: CBT_CONFIG.subjects["Home Economics"] || "6919f64ca1f7894cb96a1495" };
 
@@ -869,4 +882,186 @@ function formatCbtQuestionDisplayHtml(qOrText, opts = {}) {
     : "";
 
   return passageBox + promptHtml;
+}
+
+// ── Shared Option-Prefix Sanitizer & Question Integrity Auditor ──
+// Requires trailing whitespace after the dot/paren so acronyms like "C.P.U" or "A.M." are never clipped.
+function stripCbtOptionPrefix(s) {
+  return String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
+}
+
+function getCbtQuestionAuditSnapshot(q) {
+  const rawOpts = Array.isArray(q && q.options)
+    ? q.options
+    : (q && Array.isArray(q.optionStrings) ? q.optionStrings : []);
+  const rawOptTexts = rawOpts.map(o => (typeof o === "object" && o !== null && o.text !== undefined) ? String(o.text) : String(o == null ? "" : o));
+  const plainOpts = rawOptTexts.map(stripCbtOptionPrefix);
+  const { passage, prompt } = splitCbtPassageAndPrompt(q || {});
+  const plainPrompt = String(prompt || (q && q.text) || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const fullPlainText = (passage ? (passage + " " + prompt) : plainPrompt)
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const stemKey = fullPlainText.toLowerCase();
+  const optionsSig = plainOpts.map(o => o.toLowerCase()).slice().sort().join("||");
+
+  return {
+    rawOptTexts,
+    plainOpts,
+    passage,
+    prompt,
+    plainPrompt,
+    fullPlainText,
+    stemKey,
+    optionsSig,
+    hasImage: Boolean(q && q.image)
+  };
+}
+
+function auditCbtQuestions(questions) {
+  const list = Array.isArray(questions) ? questions : [];
+  const unanswered = [];
+  const prefixLeaks = [];
+  const badOptionCounts = [];
+  const duplicateOptions = [];
+  const identicalDuplicates = [];
+  const sharedStemGroups = [];
+
+  const stemGroups = new Map();
+  const identicalSeen = new Map();
+
+  list.forEach((q, idx) => {
+    const qNum = idx + 1;
+    const snap = getCbtQuestionAuditSnapshot(q);
+
+    // 1. Leaked option-letter prefixes (e.g., "A. Take off")
+    if (snap.rawOptTexts.some(t => /^\(?\s*[A-Ea-e]\s*[\.\)]\s+/.test(t))) {
+      prefixLeaks.push(qNum);
+    }
+
+    // 2. Option count != 4 or "Answer: X" leaked as an option item
+    const hasAnswerInOpt = snap.rawOptTexts.some(t => /^(?:answer|ans|correct\s*option)\s*:/i.test(t.trim()));
+    if (snap.plainOpts.length !== 4 || hasAnswerInOpt) {
+      badOptionCounts.push({ qNum, count: snap.plainOpts.length, hasAnswerLine: hasAnswerInOpt });
+    }
+
+    // 3. Duplicate options within a single question (conflicts with allowSameOptions: false)
+    const seenOptVals = new Set();
+    const dupOptVals = [];
+    snap.plainOpts.forEach(o => {
+      const k = o.trim().toLowerCase();
+      if (!k) return;
+      if (seenOptVals.has(k) && !dupOptVals.includes(o)) dupOptVals.push(o);
+      seenOptVals.add(k);
+    });
+    if (dupOptVals.length > 0) {
+      duplicateOptions.push({ qNum, dupValues: dupOptVals });
+    }
+
+    // 4. Answer verification
+    const rawAns = String((q && q.correctAnswer) || "").trim();
+    const cleanAnsLow = stripCbtOptionPrefix(rawAns).toLowerCase();
+    const hasLetterAns = Boolean(
+      q && q.correctLetter && /^[A-E]$/i.test(q.correctLetter) &&
+      (q.correctLetter.toUpperCase().charCodeAt(0) - 65 < snap.plainOpts.length)
+    );
+    const hasTextAns = Boolean(
+      cleanAnsLow && snap.plainOpts.some(o => o.trim().toLowerCase() === cleanAnsLow)
+    );
+    if (!hasLetterAns && !hasTextAns) {
+      unanswered.push(qNum);
+    }
+
+    // 5. Duplicate stems across questions (plain-text / stripped HTML comparison)
+    if (snap.stemKey) {
+      if (!stemGroups.has(snap.stemKey)) {
+        stemGroups.set(snap.stemKey, { stem: snap.plainPrompt || snap.fullPlainText, qNums: [], hasImages: false });
+      }
+      const grp = stemGroups.get(snap.stemKey);
+      grp.qNums.push(qNum);
+      if (snap.hasImage) grp.hasImages = true;
+
+      const identKey = `${snap.stemKey}::${snap.optionsSig}::${snap.hasImage ? "img" : "txt"}`;
+      if (identicalSeen.has(identKey)) {
+        identicalDuplicates.push({ qNum, firstQNum: identicalSeen.get(identKey), stem: snap.plainPrompt || snap.fullPlainText });
+      } else {
+        identicalSeen.set(identKey, qNum);
+      }
+    }
+  });
+
+  stemGroups.forEach(grp => {
+    if (grp.qNums.length > 1) {
+      sharedStemGroups.push(grp);
+    }
+  });
+
+  const duplicateStemExtrasCount = sharedStemGroups.reduce((sum, g) => sum + (g.qNums.length - 1), 0);
+
+  return {
+    total: list.length,
+    unanswered,
+    prefixLeaks,
+    badOptionCounts,
+    duplicateOptions,
+    identicalDuplicates,
+    sharedStemGroups,
+    duplicateStemExtrasCount
+  };
+}
+
+// Ensures every exported question in an exam has a unique plain-text stem (and exported HTML)
+// by appending " (2)", " (3)", etc. ONLY to 2nd+ occurrences sharing the same stem.
+function disambiguateCbtExportQuestions(questions) {
+  const list = Array.isArray(questions) ? questions : [];
+  const snapshots = list.map(getCbtQuestionAuditSnapshot);
+  const usedStemKeys = new Set(snapshots.map(s => s.stemKey).filter(Boolean));
+  const firstSeenKeys = new Set();
+  const occurrenceCounters = new Map();
+  let disambiguatedCount = 0;
+
+  const appendSuffix = (promptStr, suffix) => {
+    const raw = String(promptStr || "");
+    const closeM = raw.match(/((?:\s*<\/(?:p|div)>)+)\s*$/i);
+    if (closeM) {
+      return raw.slice(0, closeM.index) + suffix + raw.slice(closeM.index);
+    }
+    return raw + suffix;
+  };
+
+  const adjusted = list.map((q, idx) => {
+    const snap = snapshots[idx];
+    if (!snap.stemKey) return q;
+
+    const baseKey = snap.stemKey;
+    const seenCount = occurrenceCounters.get(baseKey) || 0;
+    occurrenceCounters.set(baseKey, seenCount + 1);
+
+    if (!firstSeenKeys.has(baseKey)) {
+      firstSeenKeys.add(baseKey);
+      return q;
+    }
+
+    let suffixNum = seenCount + 1;
+    let candidateSuffix = ` (${suffixNum})`;
+    let candidateKey = `${baseKey}${candidateSuffix}`;
+    while (usedStemKeys.has(candidateKey)) {
+      suffixNum++;
+      candidateSuffix = ` (${suffixNum})`;
+      candidateKey = `${baseKey}${candidateSuffix}`;
+    }
+    usedStemKeys.add(candidateKey);
+    disambiguatedCount++;
+
+    const newPrompt = appendSuffix(snap.prompt, candidateSuffix);
+    const newText = snap.passage ? `${snap.passage}\n\n${newPrompt}` : newPrompt;
+    return snap.passage
+      ? { ...q, passage: snap.passage, prompt: newPrompt, text: newText }
+      : { ...q, text: newText };
+  });
+
+  return { questions: adjusted, disambiguatedCount };
 }

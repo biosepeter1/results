@@ -3727,6 +3727,8 @@ function normalizeExamText(text) {
       bPositions.push(bm.index + (bm[0].startsWith("B") ? 0 : 1));
     }
     if (!bPositions.length && !nextStartsWithB) return line;
+    // If line already starts with Option A and B. is not jammed on the same line, never split a second "A." inside Option A
+    if (!bPositions.length && /^\*?\s*(?:\(?A[\.\)]|\[A\]|A:|A-)(?=$|\s)/i.test(trimmed)) return line;
 
     // Pick only A. occurrences that sit directly before a B. boundary with no closer A. in between
     const candidates = matches.map(m => {
@@ -4170,10 +4172,12 @@ function parseExamText(rawText, rawImages = []) {
     return true;
   }
 
-  // Strip leading option-letter prefixes like "A. ", "B) ", "(C) " that sometimes leak
-  // into option text when copy-pasting from certain Word document layouts.
+  // Strip leading option-letter prefixes like "A. ", "B) ", "(C) " (uses shared helper in cbt-catalog.js;
+  // requires trailing whitespace so acronyms like "C.P.U" are preserved cleanly).
   function stripOptPrefix(s) {
-    return String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
+    return (typeof stripCbtOptionPrefix === "function")
+      ? stripCbtOptionPrefix(s)
+      : String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
   }
 
   function finalizeQ(q) {
@@ -4392,8 +4396,8 @@ function parseExamText(rawText, rawImages = []) {
 
     // Continuation lines vs Passage for the next question
     if (!/^\s*\[\s*🖼️?\s*(?:Diagram|Picture|Image)\s*Attached\s*\]\s*$/i.test(line) &&
-        !/^[-_=*]{3,}$/.test(line) &&
-        !/^page\s+\d+(?:\s+of\s+\d+)?$/i.test(line)) {
+      !/^[-_=*]{3,}$/.test(line) &&
+      !/^page\s+\d+(?:\s+of\s+\d+)?$/i.test(line)) {
       if (currentQ._hasAnswer && currentQ.options.length > 0) {
         // Already past Answer: line of currentQ -> belongs to upcoming passage/instruction before next Q
         pendingPassageLines.push(line);
@@ -5073,6 +5077,38 @@ function renderTeacherReviewQuestions(renderOpts = {}) {
       `;
     }
 
+    // Non-blocking advisory audit for duplicate questions, duplicate options, and 5-option leaks
+    if (typeof auditCbtQuestions === "function" && teacherParsedQuestions.length > 0) {
+      const qAudit = auditCbtQuestions(teacherParsedQuestions);
+      const advItems = [];
+      let firstAdvIdx = -1;
+      if (qAudit.identicalDuplicates.length > 0) {
+        firstAdvIdx = qAudit.identicalDuplicates[0].qNum - 1;
+        advItems.push(`<strong>Identical Question Pasted Twice:</strong> ${qAudit.identicalDuplicates.map(d => `Q${d.qNum} = Q${d.firstQNum}`).join(", ")}`);
+      }
+      if (qAudit.duplicateOptions.length > 0) {
+        if (firstAdvIdx < 0) firstAdvIdx = qAudit.duplicateOptions[0].qNum - 1;
+        advItems.push(`<strong>Repeated Option Inside Question:</strong> Q${qAudit.duplicateOptions.map(d => `${d.qNum} ("${esc(d.dupValues.join(", "))}")`).join("; Q")}`);
+      }
+      if (qAudit.badOptionCounts.length > 0) {
+        if (firstAdvIdx < 0) firstAdvIdx = qAudit.badOptionCounts[0].qNum - 1;
+        advItems.push(`<strong>Option Count ≠ 4:</strong> Q${qAudit.badOptionCounts.map(b => `${b.qNum} (${b.count} options)`).join(", Q")}`);
+      }
+      if (advItems.length > 0) {
+        statusCard.innerHTML += `
+          <div style="background:rgba(245,158,11,0.09);border:1px solid rgba(245,158,11,0.35);border-radius:6px;padding:10px 14px;margin-top:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+              <span style="font-weight:700;color:#f59e0b;font-size:12.5px">⚠️ Duplicate &amp; Option Quality Check (Recommended Review):</span>
+              ${firstAdvIdx >= 0 ? `<button type="button" class="cbt-jump-btn" style="margin-top:0" data-jump-review-q="${firstAdvIdx}">👇 Inspect Q${firstAdvIdx + 1}</button>` : ""}
+            </div>
+            <ul style="margin:0 0 0 16px;font-size:12px;color:var(--text);line-height:1.5">
+              ${advItems.map(item => `<li>${item}</li>`).join("")}
+            </ul>
+          </div>
+        `;
+      }
+    }
+
     statusCard.querySelectorAll("[data-jump-review-q]").forEach(btn => {
       btn.onclick = () => {
         const jumpIdx = parseInt(btn.dataset.jumpReviewQ, 10);
@@ -5392,7 +5428,10 @@ function renderTeacherReviewQuestions(renderOpts = {}) {
           return;
         }
         const optInputs = document.querySelectorAll(".teacher-review-opt-input");
-        const newOptions = Array.from(optInputs).map(inp => (inp.value || "").trim());
+        const cleanOpt = (typeof stripCbtOptionPrefix === "function")
+          ? stripCbtOptionPrefix
+          : (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
+        const newOptions = Array.from(optInputs).map(inp => cleanOpt(inp.value || ""));
         const selectedLetter = currentTeacherReviewCorrectLetter || "A";
         const correctIdx = ["A", "B", "C", "D", "E"].indexOf(selectedLetter);
         const newCorrect = (correctIdx >= 0 && newOptions[correctIdx]) ? newOptions[correctIdx] : "";
@@ -5558,6 +5597,21 @@ $("tCbtSubmitBtn").onclick = async () => {
     return;
   }
 
+  // Soft confirmation if identical duplicate questions or duplicate options exist
+  if (typeof auditCbtQuestions === "function") {
+    const qAudit = auditCbtQuestions(teacherParsedQuestions);
+    const warnings = [];
+    if (qAudit.identicalDuplicates.length > 0) {
+      warnings.push(`• Identical repeated questions: ${qAudit.identicalDuplicates.map(d => `Q${d.qNum} matches Q${d.firstQNum}`).join(", ")}`);
+    }
+    if (qAudit.duplicateOptions.length > 0) {
+      warnings.push(`• Repeated options inside: Q${qAudit.duplicateOptions.map(d => d.qNum).join(", Q")}`);
+    }
+    if (warnings.length > 0 && !confirm(`⚠️ Quality Notice Before Submitting:\n\n${warnings.join("\n")}\n\nClick Cancel to review and fix these questions, or OK to submit as-is.`)) {
+      return;
+    }
+  }
+
   const subject = $("tCbtSubject") ? $("tCbtSubject").value.trim() : "";
   const assigned = (teacher && Array.isArray(teacher.subjects) && teacher.subjects.length > 0)
     ? teacher.subjects.filter(s => s && s.trim())
@@ -5656,18 +5710,26 @@ $("tCbtSubmitBtn").onclick = async () => {
     const subjectId = subjectInfo.id;
     const classId = classInfo.id;
 
-    const formattedQuestions = teacherParsedQuestions.map(q => ({
-      _id: { $oid: generateObjectId() },
-      text: q.text,
-      image: q.image || null,
-      options: q.optionStrings,
-      correctAnswer: q.correctAnswer,
-      points: pts,
-      test_id: { $oid: examId },
-      subject: { $oid: subjectId },
-      class: { $oid: classId },
-      __v: 0
-    }));
+    const cleanOptSubmit = (typeof stripCbtOptionPrefix === "function")
+      ? stripCbtOptionPrefix
+      : (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s+/, "").trim();
+
+    const formattedQuestions = teacherParsedQuestions.map(q => {
+      const cleanOpts = (q.optionStrings || []).map(cleanOptSubmit);
+      const cleanAns = cleanOptSubmit(q.correctAnswer || "");
+      return {
+        _id: { $oid: generateObjectId() },
+        text: q.text,
+        image: q.image || null,
+        options: cleanOpts,
+        correctAnswer: cleanAns,
+        points: pts,
+        test_id: { $oid: examId },
+        subject: { $oid: subjectId },
+        class: { $oid: classId },
+        __v: 0
+      };
+    });
 
     const cleanUser = (teacher.username || teacher.name || "teacher").toLowerCase().replace(/[^a-z0-9]/g, "");
 
