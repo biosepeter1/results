@@ -299,6 +299,7 @@ function initDashboardEvents() {
 
   if (tSel) {
     tSel.addEventListener("change", () => {
+      adminManuallySelectedTerm = true;
       adminCurrentTerm = tSel.value || null;
       if (typeof updateAdminTermTabs === "function") updateAdminTermTabs();
       const convSel = document.getElementById("convTermSelect");
@@ -501,6 +502,12 @@ function syncDashboardFilterOptions() {
       tSel.value = currentTermVal;
     } else if (adminCurrentTerm && terms.includes(adminCurrentTerm)) {
       tSel.value = adminCurrentTerm;
+    } else if (!adminManuallySelectedTerm && typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) {
+      const matched = typeof findMatchingAdminTerm === "function" ? findMatchingAdminTerm(terms, activeCbtExamTerm) : null;
+      if (matched) {
+        adminCurrentTerm = matched;
+        tSel.value = matched;
+      }
     }
     _dashFilterTermSig = dataSig;
   }
@@ -4389,6 +4396,7 @@ async function loadAdminCbtActiveTerm() {
     if (cached) {
       activeCbtExamTerm = cached.toUpperCase();
       updateAdminCbtTermUI();
+      if (typeof syncAdminViewsToActiveTerm === "function") syncAdminViewsToActiveTerm();
     }
     if (window.dbClient && typeof window.dbClient.getActiveCbtTerm === "function") {
       const cloudTerm = await window.dbClient.getActiveCbtTerm();
@@ -4396,6 +4404,7 @@ async function loadAdminCbtActiveTerm() {
         activeCbtExamTerm = cloudTerm.toUpperCase();
         localStorage.setItem("cbt_active_term", activeCbtExamTerm);
         updateAdminCbtTermUI();
+        if (typeof syncAdminViewsToActiveTerm === "function") syncAdminViewsToActiveTerm();
       }
     }
     await syncCbtTermsWithCloud();
@@ -4415,7 +4424,9 @@ async function setAdminCbtActiveTerm(newTerm) {
     saveCbtTermsList();
   }
 
+  adminManuallySelectedTerm = false;
   updateAdminCbtTermUI();
+  if (typeof syncAdminViewsToActiveTerm === "function") syncAdminViewsToActiveTerm();
 
   try {
     if (window.dbClient && typeof window.dbClient.setActiveCbtTerm === "function") {
@@ -5695,10 +5706,16 @@ function buildExportData(sub) {
   const endTime = sub.endTime || sub.gateClose || "20:00";
   const shuffle = typeof sub.shuffle === "boolean" ? sub.shuffle : true;
 
-  const questions = (sub.questions || []).map(q => {
+  const questions = (sub.questions || []).map((q, qIdx) => {
     const qId = q._id?.$oid || q.id || generateObjectId();
     const rawOpts = Array.isArray(q.options) ? q.options : (q.optionStrings || []);
-    const plainOpts = rawOpts.map(o => (typeof o === "object" && o !== null && o.text !== undefined) ? o.text : String(o));
+    // Strip any leading "A. " / "B) " / "(C) " prefixes that may have leaked into option text
+    // (older submissions submitted before the teacher-side prefix-strip fix).
+    const stripOptPrefix = (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
+    const plainOpts = rawOpts.map(o => {
+      const raw = (typeof o === "object" && o !== null && o.text !== undefined) ? o.text : String(o);
+      return stripOptPrefix(raw);
+    });
     const hasMathFormatter = typeof formatCbtMathHtml === "function";
     const formatForExport = (val) => {
       const s = String(val == null ? "" : val);
@@ -5712,12 +5729,24 @@ function buildExportData(sub) {
       if (li >= 0 && li < plainOpts.length) matchedIdx = li;
     }
     if (matchedIdx < 0 && q.correctAnswer) {
+      // Try matching as-is, then also try stripping any prefix from the stored correctAnswer
       const targetLow = String(q.correctAnswer).trim().toLowerCase();
+      const targetStrippedLow = stripOptPrefix(String(q.correctAnswer)).toLowerCase();
       matchedIdx = plainOpts.findIndex(o => o.trim().toLowerCase() === targetLow);
+      if (matchedIdx < 0 && targetStrippedLow !== targetLow) {
+        matchedIdx = plainOpts.findIndex(o => o.trim().toLowerCase() === targetStrippedLow);
+      }
     }
-    const exportedCorrect = (matchedIdx >= 0 && exportedOpts[matchedIdx] !== undefined)
+    // Warn in console when we have to fall back to first option (data quality issue)
+    const hasValidMatch = matchedIdx >= 0 && exportedOpts[matchedIdx] !== undefined;
+    if (!hasValidMatch && !q.correctAnswer) {
+      console.warn(`[CBT Export] Q${qIdx + 1}: no correctAnswer set — question will export with empty answer.`);
+    } else if (!hasValidMatch && q.correctAnswer) {
+      console.warn(`[CBT Export] Q${qIdx + 1}: correctAnswer "${q.correctAnswer}" did not match any option — check option text.`);
+    }
+    const exportedCorrect = hasValidMatch
       ? exportedOpts[matchedIdx]
-      : (q.correctAnswer ? formatForExport(q.correctAnswer) : (exportedOpts[0] || ""));
+      : (q.correctAnswer ? formatForExport(stripOptPrefix(String(q.correctAnswer))) : "");
 
     const imgData = q.image || null;
     let exportText = typeof formatCbtQuestionDisplayHtml === "function"
@@ -6094,6 +6123,36 @@ async function openCBTPreview(docId) {
   }
   if ($("cbtScheduleAccordion")) {
     $("cbtScheduleAccordion").open = false;
+  }
+
+  // ── Data-quality warning banner ──────────────────────────────────────────
+  // Count questions that have no correct answer set so the admin is alerted
+  // before downloading for Compass. These questions will export with an empty
+  // correctAnswer and should be fixed inside the preview before downloading.
+  const stripOptPrefixPreview = (s) => String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
+  let unansweredCount = 0;
+  let prefixLeakCount = 0;
+  (sub.questions || []).forEach(q => {
+    const hasAnswer = !!(q.correctAnswer || q.correctLetter);
+    if (!hasAnswer) unansweredCount++;
+    // Detect option text that still starts with a letter prefix (old data)
+    const rawOpts = Array.isArray(q.options) ? q.options : (q.optionStrings || []);
+    rawOpts.forEach(o => {
+      const text = (typeof o === "object" && o !== null && o.text !== undefined) ? o.text : String(o);
+      if (/^\(?\s*[A-Ea-e]\s*[\.\)]/.test(text)) prefixLeakCount++;
+    });
+  });
+  const warnBanner = $("cbtPreviewQualityWarn");
+  if (warnBanner) {
+    if (unansweredCount > 0 || prefixLeakCount > 0) {
+      const parts = [];
+      if (unansweredCount > 0) parts.push(`⚠️ <strong>${unansweredCount}</strong> question${unansweredCount === 1 ? "" : "s"} have no correct answer — fix before exporting`);
+      if (prefixLeakCount > 0) parts.push(`🔧 <strong>${prefixLeakCount}</strong> option${prefixLeakCount === 1 ? "" : "s"} with letter-prefix detected (auto-stripped on export)`);
+      warnBanner.innerHTML = parts.join(" &nbsp;|&nbsp; ");
+      warnBanner.style.display = "flex";
+    } else {
+      warnBanner.style.display = "none";
+    }
   }
 
   renderCBTPreviewQuestions();
@@ -6689,6 +6748,71 @@ let activeFilteredRows = [];
 let scoresCurrentPage = 1;
 let scoresPerPage = 25;
 let adminCurrentTerm = null;
+let adminManuallySelectedTerm = false;
+
+/** Matches an active exam term against available term labels. */
+function findMatchingAdminTerm(termsList, targetTerm) {
+  if (!Array.isArray(termsList) || !termsList.length || !targetTerm) return null;
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normTarget = norm(targetTerm);
+  if (!normTarget) return null;
+
+  const exact = termsList.find(t => String(t).trim().toLowerCase() === String(targetTerm).trim().toLowerCase());
+  if (exact) return exact;
+
+  const normExact = termsList.find(t => norm(t) === normTarget);
+  if (normExact) return normExact;
+
+  const isFirstTest = normTarget.includes("firsttest");
+  const isMidTerm = normTarget.includes("midterm");
+  const isFirstTerm = normTarget.includes("firstterm") && !isFirstTest && !isMidTerm;
+  const isSecondTerm = normTarget.includes("secondterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+  const isThirdTerm = normTarget.includes("thirdterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+
+  return termsList.find(t => {
+    const nt = norm(t);
+    if (isFirstTest && nt.includes("firsttest")) return true;
+    if (isMidTerm && nt.includes("midterm")) return true;
+    if (isFirstTerm && nt.includes("firstterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    if (isSecondTerm && nt.includes("secondterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    if (isThirdTerm && nt.includes("thirdterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    return false;
+  }) || null;
+}
+
+function syncAdminViewsToActiveTerm() {
+  if (typeof activeCbtExamTerm === "undefined" || !activeCbtExamTerm) return;
+
+  // Sync Upload Scores default term
+  if (Array.isArray(savedUploadTerms) && savedUploadTerms.length) {
+    const matchedUpload = findMatchingAdminTerm(savedUploadTerms, activeCbtExamTerm);
+    if (matchedUpload && selectedTerm !== matchedUpload) {
+      selectedTerm = matchedUpload;
+      if (typeof renderUploadTermSelector === "function") renderUploadTermSelector();
+    }
+  }
+
+  if (adminManuallySelectedTerm || !Array.isArray(allScoreRows) || !allScoreRows.length) return;
+  const terms = [...new Set(allScoreRows.map(r => r.term).filter(Boolean))].sort();
+  const matched = findMatchingAdminTerm(terms, activeCbtExamTerm);
+  if (matched && adminCurrentTerm !== matched) {
+    adminCurrentTerm = matched;
+    scoresCurrentPage = 1;
+    const tSel = $("dashFilterTerm");
+    if (tSel && terms.includes(matched)) tSel.value = matched;
+    const convSel = document.getElementById("convTermSelect");
+    if (convSel && terms.includes(matched)) {
+      convSel.value = matched;
+      if (typeof refreshConversionUI === "function") refreshConversionUI();
+    }
+    if (typeof updateAdminTermTabs === "function") updateAdminTermTabs();
+    if (typeof buildAdminFilters === "function") buildAdminFilters();
+    if (typeof applyScoreFilters === "function") applyScoreFilters();
+    if ($("paneDashboard") && $("paneDashboard").style.display !== "none" && typeof renderExecutiveDashboard === "function") {
+      renderExecutiveDashboard();
+    }
+  }
+}
 let adminSortCol = "student";
 let adminSortAsc = true;
 
@@ -7497,6 +7621,7 @@ function buildAdminTermTabs() {
   allTab.className = "term-tab" + (adminCurrentTerm === null ? " active" : "");
   allTab.textContent = "All terms";
   allTab.onclick = () => {
+    adminManuallySelectedTerm = true;
     adminCurrentTerm = null;
     scoresCurrentPage = 1;
     updateAdminTermTabs();
@@ -7522,6 +7647,7 @@ function buildAdminTermTabs() {
     btn.className = "term-tab" + (adminCurrentTerm === term ? " active" : "");
     btn.textContent = term;
     btn.onclick = () => {
+      adminManuallySelectedTerm = true;
       adminCurrentTerm = term;
       scoresCurrentPage = 1;
       updateAdminTermTabs();
@@ -7542,6 +7668,10 @@ function buildAdminTermTabs() {
     $tabs.appendChild(btn);
   });
 
+  if (!adminManuallySelectedTerm && typeof activeCbtExamTerm !== "undefined" && activeCbtExamTerm) {
+    const matchedActive = findMatchingAdminTerm(terms, activeCbtExamTerm);
+    if (matchedActive) adminCurrentTerm = matchedActive;
+  }
   if ((!adminCurrentTerm || !terms.includes(adminCurrentTerm)) && terms.length) {
     adminCurrentTerm = terms[terms.length - 1];
   }

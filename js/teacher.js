@@ -158,6 +158,37 @@ const PASS_MARK = 50;
 const PAGE_SIZE = 50;
 
 let allRows = [], teacher = null, currentTerm = null;
+let teacherManuallySelectedTerm = false;
+
+/** Matches an admin-configured active term against available term labels. */
+function findMatchingTeacherTerm(termsList, targetTerm) {
+  if (!Array.isArray(termsList) || !termsList.length || !targetTerm) return null;
+  const norm = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normTarget = norm(targetTerm);
+  if (!normTarget) return null;
+
+  const exact = termsList.find(t => String(t).trim().toLowerCase() === String(targetTerm).trim().toLowerCase());
+  if (exact) return exact;
+
+  const normExact = termsList.find(t => norm(t) === normTarget);
+  if (normExact) return normExact;
+
+  const isFirstTest = normTarget.includes("firsttest");
+  const isMidTerm = normTarget.includes("midterm");
+  const isFirstTerm = normTarget.includes("firstterm") && !isFirstTest && !isMidTerm;
+  const isSecondTerm = normTarget.includes("secondterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+  const isThirdTerm = normTarget.includes("thirdterm") && !normTarget.includes("firsttest") && !normTarget.includes("midterm");
+
+  return termsList.find(t => {
+    const nt = norm(t);
+    if (isFirstTest && nt.includes("firsttest")) return true;
+    if (isMidTerm && nt.includes("midterm")) return true;
+    if (isFirstTerm && nt.includes("firstterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    if (isSecondTerm && nt.includes("secondterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    if (isThirdTerm && nt.includes("thirdterm") && !nt.includes("firsttest") && !nt.includes("midterm")) return true;
+    return false;
+  }) || null;
+}
 let activeFilteredRows = [];
 let currentPage = 1;
 let sortCol = "student", sortAsc = true;
@@ -408,6 +439,7 @@ window.addEventListener("focus", () => {
   const appEl = $("app");
   if (appEl && appEl.style.display !== "none") {
     syncTeacherScoreConversion(true);
+    if (typeof loadActiveCbtTerm === "function") loadActiveCbtTerm();
     if (teacher) checkForTeacherScoreUpdates(true);
   }
 });
@@ -416,6 +448,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
     const appEl = $("app");
     if (appEl && appEl.style.display !== "none" && teacher) {
+      if (typeof loadActiveCbtTerm === "function") loadActiveCbtTerm();
       checkForTeacherScoreUpdates(true);
     }
   }
@@ -869,6 +902,7 @@ function showApp() {
   if ($("teacherDrawerSubinfo")) $("teacherDrawerSubinfo").textContent = subText;
   const activeTab = localStorage.getItem("teacher_active_tab_v1") || "scores";
   switchTeacherPortalTab(activeTab);
+  loadActiveCbtTerm();
   buildTermTabs();
   initTeacherAnnouncements();
   loadTeacherAnnouncements();
@@ -882,6 +916,7 @@ function doSignOut() {
   allRows = [];
   activeFilteredRows = [];
   currentTerm = null;
+  teacherManuallySelectedTerm = false;
   currentPage = 1;
 
   // Clear teacher session and active tab from localStorage
@@ -933,7 +968,14 @@ function buildTermTabs() {
   allTab.type = "button";
   allTab.className = "term-tab" + (currentTerm === null ? " active" : "");
   allTab.textContent = "All terms";
-  allTab.onclick = () => { currentTerm = null; currentPage = 1; updateTabs(); buildFilters(); render(); };
+  allTab.onclick = () => {
+    teacherManuallySelectedTerm = true;
+    currentTerm = null;
+    currentPage = 1;
+    updateTabs();
+    buildFilters();
+    render();
+  };
   $tabs.appendChild(allTab);
 
   terms.forEach(term => {
@@ -941,11 +983,24 @@ function buildTermTabs() {
     btn.type = "button";
     btn.className = "term-tab" + (currentTerm === term ? " active" : "");
     btn.textContent = term;
-    btn.onclick = () => { currentTerm = term; currentPage = 1; updateTabs(); buildFilters(); render(); };
+    btn.onclick = () => {
+      teacherManuallySelectedTerm = true;
+      currentTerm = term;
+      currentPage = 1;
+      updateTabs();
+      buildFilters();
+      render();
+    };
     $tabs.appendChild(btn);
   });
 
-  if (!currentTerm && terms.length) currentTerm = terms[terms.length - 1];
+  if (!teacherManuallySelectedTerm && activeCbtExamTerm) {
+    const matchedAdminTerm = findMatchingTeacherTerm(terms, activeCbtExamTerm);
+    if (matchedAdminTerm) currentTerm = matchedAdminTerm;
+  }
+  if (!currentTerm && terms.length && !teacherManuallySelectedTerm) {
+    currentTerm = terms[terms.length - 1];
+  }
   updateTabs();
   buildFilters();
   render();
@@ -2184,12 +2239,28 @@ function updateTeacherCbtDefaultsUI() {
 // ── School-Wide Active Examination Term (Synchronized from Administration) ──
 let activeCbtExamTerm = "MID TERM EXAMINATION";
 
+function syncTeacherScoresToActiveTerm() {
+  if (teacherManuallySelectedTerm || !teacher || !Array.isArray(allRows) || !allRows.length) return;
+  const scoped = scopedRows();
+  const terms = [...new Set(scoped.map(r => r.term).filter(Boolean))].sort();
+  if (!terms.length) return;
+  const matched = findMatchingTeacherTerm(terms, activeCbtExamTerm);
+  if (matched && currentTerm !== matched) {
+    currentTerm = matched;
+    currentPage = 1;
+    updateTabs();
+    buildFilters();
+    render();
+  }
+}
+
 async function loadActiveCbtTerm() {
   try {
     const cached = localStorage.getItem("cbt_active_term");
     if (cached) {
       activeCbtExamTerm = cached.toUpperCase();
       updateTeacherActiveTermUI();
+      syncTeacherScoresToActiveTerm();
     }
     if (window.dbClient && window.dbClient.getActiveCbtTerm) {
       const cloudTerm = await window.dbClient.getActiveCbtTerm();
@@ -2197,6 +2268,7 @@ async function loadActiveCbtTerm() {
         activeCbtExamTerm = cloudTerm.toUpperCase();
         localStorage.setItem("cbt_active_term", activeCbtExamTerm);
         updateTeacherActiveTermUI();
+        syncTeacherScoresToActiveTerm();
       }
     }
   } catch (e) {
@@ -4085,16 +4157,27 @@ function parseExamText(rawText, rawImages = []) {
     return true;
   }
 
+  // Strip leading option-letter prefixes like "A. ", "B) ", "(C) " that sometimes leak
+  // into option text when copy-pasting from certain Word document layouts.
+  function stripOptPrefix(s) {
+    return String(s == null ? "" : s).replace(/^\(?\s*[A-Ea-e]\s*[\.\)]\s*/, "").trim();
+  }
+
   function finalizeQ(q) {
     q.text = (q.text || "").replace(/\[\s*🖼️?\s*(?:Diagram|Picture|Image)\s*Attached\s*\]/gi, "").trim();
     if (q.prompt !== undefined) {
       q.prompt = (q.prompt || "").replace(/\[\s*🖼️?\s*(?:Diagram|Picture|Image)\s*Attached\s*\]/gi, "").trim();
     }
+    // Strip any option-letter prefix that leaked into the option text, then sync correctAnswer
+    q.options = q.options.map(o => ({ ...o, text: stripOptPrefix(o.text) }));
     if (q.correctLetter) {
       const opt = q.options.find(o => o.letter === q.correctLetter);
       if (opt) q.correctAnswer = opt.text;
     } else if (q.correctAnswer && q.options.length) {
-      const matched = q.options.find(o => o.text.toLowerCase() === (q.correctAnswer || "").toLowerCase());
+      // Also try after stripping the prefix from the stored correctAnswer value
+      const cleanAnswer = stripOptPrefix(q.correctAnswer);
+      const matched = q.options.find(o => o.text.toLowerCase() === cleanAnswer.toLowerCase())
+        || q.options.find(o => o.text.toLowerCase() === (q.correctAnswer || "").toLowerCase());
       if (matched) {
         q.correctAnswer = matched.text;
         q.correctLetter = matched.letter;

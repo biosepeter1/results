@@ -16,14 +16,17 @@
   <link rel="preload" as="image" href="logos/honeyland_logo.png">
   <style>
     /* ── Critical Anti-FOUC & Full-Page App Loader ── */
-    html.app-loading, html.app-loading body {
+    html.app-loading,
+    html.app-loading body {
       background-color: #161b22 !important;
       margin: 0 !important;
       overflow: hidden !important;
     }
-    html.app-loading body > *:not(#app-loader) {
+
+    html.app-loading body>*:not(#app-loader) {
       display: none !important;
     }
+
     #app-loader {
       position: fixed;
       inset: 0;
@@ -36,11 +39,13 @@
       gap: 16px;
       transition: opacity 0.22s ease, visibility 0.22s ease;
     }
+
     #app-loader.app-loader-fade {
       opacity: 0;
       visibility: hidden;
       pointer-events: none;
     }
+
     .app-loader-card {
       display: flex;
       flex-direction: column;
@@ -48,12 +53,14 @@
       justify-content: center;
       gap: 14px;
     }
+
     .app-loader-logo {
       height: 72px;
       width: auto;
       object-fit: contain;
       animation: appLoaderPulse 1.4s ease-in-out infinite;
     }
+
     .app-loader-spinner {
       width: 22px;
       height: 22px;
@@ -62,18 +69,32 @@
       border-radius: 50%;
       animation: appLoaderSpin 0.75s linear infinite;
     }
+
     @keyframes appLoaderPulse {
-      0%, 100% { transform: scale(1); opacity: 0.92; }
-      50% { transform: scale(1.06); opacity: 1; }
+
+      0%,
+      100% {
+        transform: scale(1);
+        opacity: 0.92;
+      }
+
+      50% {
+        transform: scale(1.06);
+        opacity: 1;
+      }
     }
+
     @keyframes appLoaderSpin {
-      to { transform: rotate(360deg); }
+      to {
+        transform: rotate(360deg);
+      }
     }
 
     /* ── Critical Modal Protection (Guarantees zero FOUC leakage) ── */
     .modal-overlay {
       display: none !important;
     }
+
     .modal-overlay.open {
       display: flex !important;
     }
@@ -174,8 +195,7 @@
         <div class="header-brand-inner">
           <!-- Brand Identity -->
           <a href="#" class="menu-brand" onclick="switchTab('dashboard'); return false;">
-            <img src="logos/honeyland_logo.png" alt="Honeyland Crest"
-              class="menu-brand-logo">
+            <img src="logos/honeyland_logo.png" alt="Honeyland Crest" class="menu-brand-logo">
             <div class="menu-brand-text">
               <span class="menu-brand-title">Honeyland Schools</span>
               <span class="menu-brand-sub">Academic Results &amp; CBT Portal</span>
@@ -297,8 +317,7 @@
     <aside class="mobile-offcanvas-drawer" id="adminMobileDrawer" aria-label="Mobile Navigation Menu">
       <div class="drawer-header">
         <div style="display:flex;align-items:center;gap:10px">
-          <img src="logos/honeyland_logo.png" alt="Logo"
-            style="height:32px;width:auto">
+          <img src="logos/honeyland_logo.png" alt="Logo" style="height:32px;width:auto">
           <div>
             <div style="font-size:13px;font-weight:800;color:#fff;letter-spacing:0.5px">HONEYLAND</div>
             <div style="font-size:10px;color:var(--text-muted)">ADMIN PORTAL</div>
@@ -661,13 +680,16 @@
                   </span>
                   <span>Missing Exam Results</span>
                 </h3>
-                <div class="card-sub" style="margin-top:4px;">Who missed expected subjects &amp; which exams are incomplete.</div>
+                <div class="card-sub" style="margin-top:4px;">Who missed expected subjects &amp; which exams are
+                  incomplete.</div>
               </div>
               <span id="dashSummaryMissingBadge" class="dash-tab-pill-badge dash-summary-badge"
-                style="background:rgba(234,179,8,0.16);color:#eab308;font-size:12px !important;padding:4px 10px !important;border:1px solid rgba(234,179,8,0.35);">0 Students</span>
+                style="background:rgba(234,179,8,0.16);color:#eab308;font-size:12px !important;padding:4px 10px !important;border:1px solid rgba(234,179,8,0.35);">0
+                Students</span>
             </div>
             <div id="dashMissingSummaryBody" style="flex:1;display:flex;flex-direction:column;gap:12px;">
-              <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:13px;">Loading summary...</div>
+              <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:13px;">Loading summary...
+              </div>
             </div>
             <div class="dash-summary-footer">
               <button type="button" class="btn btn-secondary btn-sm" id="dashSummaryViewMissingBtn"
@@ -703,13 +725,16 @@
                   </span>
                   <span>Students Needing Rewrite</span>
                 </h3>
-                <div class="card-sub" id="dashSummaryRewriteSubTitle" style="margin-top:4px;">Students scoring &le;25% requiring mandatory exam resit.</div>
+                <div class="card-sub" id="dashSummaryRewriteSubTitle" style="margin-top:4px;">Students scoring &le;25%
+                  requiring mandatory exam resit.</div>
               </div>
               <span id="dashSummaryRewriteBadge" class="dash-tab-pill-badge dash-summary-badge"
-                style="background:rgba(245,158,11,0.16);color:#f59e0b;font-size:12px !important;padding:4px 10px !important;border:1px solid rgba(245,158,11,0.35);">0 Students</span>
+                style="background:rgba(245,158,11,0.16);color:#f59e0b;font-size:12px !important;padding:4px 10px !important;border:1px solid rgba(245,158,11,0.35);">0
+                Students</span>
             </div>
             <div id="dashRewriteSummaryBody" style="flex:1;display:flex;flex-direction:column;gap:12px;">
-              <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:13px;">Loading summary...</div>
+              <div style="text-align:center;padding:20px;color:var(--text-muted);font-size:13px;">Loading summary...
+              </div>
             </div>
             <div class="dash-summary-footer">
               <button type="button" class="btn btn-secondary btn-sm" id="dashSummaryViewRewriteBtn"
@@ -742,8 +767,8 @@
             </div>
             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;max-width:100%;">
               <div class="dash-action-tabs" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm active dash-btn-rewrite" id="dashStudentsTabRewrite"
-                  style="display:inline-flex;align-items:center;gap:5px;">
+                <button type="button" class="btn btn-secondary btn-sm active dash-btn-rewrite"
+                  id="dashStudentsTabRewrite" style="display:inline-flex;align-items:center;gap:5px;">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                     stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="1 4 1 10 7 10" />
@@ -909,13 +934,15 @@
       <section id="paneScores" style="display:none">
 
         <!-- ── Score Conversion Panel (Collapsible Dropdown Accordion) ── -->
-        <div id="scoreConversionPanel" class="card score-conversion-panel" style="padding:0;overflow:hidden;margin-bottom:18px">
+        <div id="scoreConversionPanel" class="card score-conversion-panel"
+          style="padding:0;overflow:hidden;margin-bottom:18px">
           <!-- Header Bar (Collapsible Header) -->
           <div class="card-header cbt-collapsible-header conv-header-bar" id="convHeaderBar"
             style="cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 18px"
             title="Click to collapse or expand score conversion controls">
             <div class="conv-brand-wrap" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-              <span class="conv-brand-label" style="font-weight:700;font-size:13.5px;color:var(--text);display:inline-flex;align-items:center;gap:8px">
+              <span class="conv-brand-label"
+                style="font-weight:700;font-size:13.5px;color:var(--text);display:inline-flex;align-items:center;gap:8px">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                   stroke-linecap="round" stroke-linejoin="round">
                   <path
@@ -937,11 +964,14 @@
 
           <!-- Controls Container (Collapsible Body with Smooth Animation) -->
           <div id="convCollapsibleBody" class="cbt-accordion-collapse conv-collapsible-body">
-            <div class="cbt-accordion-inner conv-collapsible-inner" style="border-top:1px solid var(--border);padding:14px 18px 16px">
+            <div class="cbt-accordion-inner conv-collapsible-inner"
+              style="border-top:1px solid var(--border);padding:14px 18px 16px">
               <div class="conv-controls-row" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
                 <div class="conv-field-group">
-                  <label for="convTermSelect" style="font-size:12px;font-weight:600;color:var(--text-muted)">Term</label>
-                  <select id="convTermSelect" class="form-input" style="padding:6px 10px;font-size:12.5px;min-width:140px">
+                  <label for="convTermSelect"
+                    style="font-size:12px;font-weight:600;color:var(--text-muted)">Term</label>
+                  <select id="convTermSelect" class="form-input"
+                    style="padding:6px 10px;font-size:12.5px;min-width:140px">
                     <option value="__ALL__">All Terms</option>
                   </select>
                 </div>
@@ -950,17 +980,21 @@
                   <input id="convOrigMax" type="number" min="1" max="9999" placeholder="Auto" class="form-input"
                     style="width:85px;padding:6px 10px;font-size:12.5px"
                     title="Auto-detected from uploaded student scores. Can be customized if needed.">
-                  <span id="convOrigAutoBadge" class="conv-auto-badge" style="font-size:11px;color:var(--text-muted)">(auto-detected)</span>
+                  <span id="convOrigAutoBadge" class="conv-auto-badge"
+                    style="font-size:11px;color:var(--text-muted)">(auto-detected)</span>
                 </div>
                 <div class="conv-field-group">
                   <label style="font-size:12px;font-weight:600;color:var(--text-muted)">Scale to Target Max</label>
                   <input id="convTargetMax" type="number" min="1" max="9999" placeholder="e.g. 30" class="form-input"
                     style="width:85px;padding:6px 10px;font-size:12.5px">
-                  <span id="convMultiplierLabel" class="conv-mult-label" style="font-size:12px;font-weight:700;color:var(--accent)"></span>
+                  <span id="convMultiplierLabel" class="conv-mult-label"
+                    style="font-size:12px;font-weight:700;color:var(--accent)"></span>
                 </div>
                 <div class="conv-actions-group" style="display:flex;gap:8px;align-items:center;margin-left:auto">
-                  <button type="button" id="convApplyBtn" class="btn btn-primary btn-sm" style="font-size:12px;padding:6px 14px">Apply Scaling</button>
-                  <button type="button" id="convResetBtn" class="btn btn-secondary btn-sm" style="font-size:12px;padding:6px 12px">Reset</button>
+                  <button type="button" id="convApplyBtn" class="btn btn-primary btn-sm"
+                    style="font-size:12px;padding:6px 14px">Apply Scaling</button>
+                  <button type="button" id="convResetBtn" class="btn btn-secondary btn-sm"
+                    style="font-size:12px;padding:6px 12px">Reset</button>
                 </div>
               </div>
             </div>
@@ -1316,9 +1350,12 @@
 
               <div class="upload-success" id="uploadSuccessBox"></div>
 
-              <div style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.22);border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-                <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);cursor:pointer;margin:0;user-select:none;">
-                  <input type="checkbox" id="uploadNotifyTeachersCheckbox" checked style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent);">
+              <div
+                style="margin-top:14px;padding:10px 14px;background:rgba(59,130,246,0.06);border:1px solid rgba(59,130,246,0.22);border-radius:8px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <label
+                  style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);cursor:pointer;margin:0;user-select:none;">
+                  <input type="checkbox" id="uploadNotifyTeachersCheckbox" checked
+                    style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent);">
                   <span style="font-weight:700;color:var(--accent);">📲 Notify Subject Teachers automatically</span>
                 </label>
                 <span style="font-size:11.5px;color:var(--text-muted);">
@@ -1365,15 +1402,18 @@
       <section id="paneCBT" style="display:none">
 
         <!-- School-Wide Active Examination Term for Teacher CBT Uploads (Collapsible Dropdown Accordion) -->
-        <div class="card" id="cbtActiveTermCard" style="margin-bottom:20px;border-left:4px solid var(--accent);padding:0;overflow:hidden">
+        <div class="card" id="cbtActiveTermCard"
+          style="margin-bottom:20px;border-left:4px solid var(--accent);padding:0;overflow:hidden">
           <div class="card-header cbt-collapsible-header" id="cbtActiveTermHeader"
             style="cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 20px"
             title="Click to expand or collapse active term & exam defaults">
             <div style="flex:1;min-width:240px">
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <h3 style="font-size:15px;font-weight:700;color:var(--text);margin:0">Active Examination Term for Teacher Uploads</h3>
+                <h3 style="font-size:15px;font-weight:700;color:var(--text);margin:0">Active Examination Term for
+                  Teacher Uploads</h3>
                 <span class="badge"
-                  style="background:rgba(235,87,87,0.15);color:var(--accent);font-size:10px;padding:2px 7px;border-radius:4px;font-weight:600">CBT Sync</span>
+                  style="background:rgba(235,87,87,0.15);color:var(--accent);font-size:10px;padding:2px 7px;border-radius:4px;font-weight:600">CBT
+                  Sync</span>
                 <span id="cbtActiveTermHeaderPreview"
                   style="font-size:11px;font-weight:600;color:var(--accent);display:inline-flex;align-items:center;gap:6px;background:var(--surface-alt);border:1px solid var(--border);padding:2px 8px;border-radius:10px;">
                   <span style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></span>
@@ -1397,9 +1437,11 @@
           <div id="cbtActiveTermCollapsibleBody" class="cbt-accordion-collapse">
             <div class="cbt-accordion-inner" style="border-top:1px solid var(--border);padding:18px 20px 20px">
               <!-- Top bar: Add Term, Defaults -->
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
+              <div
+                style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:14px">
                 <div style="font-size:12px;color:var(--text-muted)">
-                  Select which examination term teachers can upload questions into, and configure school-wide CBT parameters.
+                  Select which examination term teachers can upload questions into, and configure school-wide CBT
+                  parameters.
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtAddCustomTermBtn"
@@ -1422,7 +1464,8 @@
                     <!-- Dynamically populated from saved CBT term options -->
                   </select>
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtRenameTermBtn"
-                    style="font-size:12px;padding:7px 12px" title="Rename the selected examination term">✏️ Rename</button>
+                    style="font-size:12px;padding:7px 12px" title="Rename the selected examination term">✏️
+                    Rename</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtDeleteTermBtn"
                     style="font-size:12px;padding:7px 12px;color:rgba(255,100,100,0.85)"
                     title="Delete the selected examination term">✕ Delete</button>
@@ -1462,7 +1505,8 @@
                 style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;font-size:12px">
                 <span style="color:var(--text-muted)">Current Active Term: <strong id="cbtAdminActiveTermDisplay"
                     style="color:var(--accent);letter-spacing:0.5px">FIRST TERM EXAMINATION</strong></span>
-                <span id="cbtAdminTermSavedBadge" style="color:var(--status-good);display:none;font-weight:600">✓ Updated
+                <span id="cbtAdminTermSavedBadge" style="color:var(--status-good);display:none;font-weight:600">✓
+                  Updated
                   for all teachers!</span>
               </div>
 
@@ -1550,11 +1594,15 @@
           </div>
 
           <!-- CBT Exam Re-uploaded / Updated Alert Banner -->
-          <div id="cbtReuploadedAlertBanner" style="display:none;margin-bottom:16px;padding:12px 18px;border-radius:var(--radius);background:rgba(245, 158, 11, 0.12);border:1px solid rgba(245, 158, 11, 0.4);color:#b45309;align-items:center;gap:14px;">
+          <div id="cbtReuploadedAlertBanner"
+            style="display:none;margin-bottom:16px;padding:12px 18px;border-radius:var(--radius);background:rgba(245, 158, 11, 0.12);border:1px solid rgba(245, 158, 11, 0.4);color:#b45309;align-items:center;gap:14px;">
             <span style="font-size:24px;line-height:1;">⚠️</span>
             <div style="flex:1;font-size:13px;line-height:1.45;">
-              <strong style="display:block;font-size:13.5px;color:#92400e;margin-bottom:2px;">Teacher Exam Update Detected</strong>
-              <span id="cbtReuploadedAlertText">One or more CBT exams have been re-uploaded or edited by subject teachers. Look for the "🔄 Re-uploaded (vX)" badge in the table below before exporting offline JSON.</span>
+              <strong style="display:block;font-size:13.5px;color:#92400e;margin-bottom:2px;">Teacher Exam Update
+                Detected</strong>
+              <span id="cbtReuploadedAlertText">One or more CBT exams have been re-uploaded or edited by subject
+                teachers. Look for the "🔄 Re-uploaded (vX)" badge in the table below before exporting offline
+                JSON.</span>
             </div>
           </div>
 
@@ -1889,13 +1937,15 @@
         </div>
 
         <!-- Modern Composer Card (Collapsible Dropdown Accordion) -->
-        <div class="card notif-composer-card" id="adminComposerCard" style="padding:0;overflow:hidden;margin-bottom:24px;">
+        <div class="card notif-composer-card" id="adminComposerCard"
+          style="padding:0;overflow:hidden;margin-bottom:24px;">
           <div class="card-header cbt-collapsible-header" id="adminComposerHeader"
             style="cursor:pointer;user-select:none;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:16px 22px;"
             title="Click to collapse or expand broadcast composer">
             <div style="flex:1;min-width:240px">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <h3 style="margin:0;font-size:16px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:8px;">
+                <h3
+                  style="margin:0;font-size:16px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:8px;">
                   <span>✍️</span> Compose New Teacher Broadcast
                 </h3>
                 <span
@@ -1938,10 +1988,12 @@
                     <option value="locked_class">🔒 Locked Classroom / Inaccessible Server (Unable to Collect Scores)
                     </option>
                     <option value="server_harvest">💻 Server Results Harvest Ongoing (Do NOT Lock Classrooms)</option>
-                    <option value="missing_class">⚠️ Missing Class Scores / Unsubmitted Class Arm (e.g. Year 8 Ivy)</option>
+                    <option value="missing_class">⚠️ Missing Class Scores / Unsubmitted Class Arm (e.g. Year 8 Ivy)
+                    </option>
                     <option value="missing_cbt_class">📝 CBT Exam Questions Missing a Class (Set CBT Tab)</option>
                     <option value="deadline">⏰ Teacher Score Submission Deadline Reminder (To Exam Committee)</option>
-                    <option value="scores_published">🎉 Scores Uploaded &amp; Published Notice (Check Dashboards)</option>
+                    <option value="scores_published">🎉 Scores Uploaded &amp; Published Notice (Check Dashboards)
+                    </option>
                     <option value="cbt_review">🚨 CBT Exam Questions Submission &amp; Review Required</option>
                     <option value="moderation">🔍 Examination Results Moderation In Progress</option>
                     <option value="general">📢 General Staff Announcement / Meeting</option>
@@ -1966,7 +2018,8 @@
                       style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">
                       Notice Category / Urgency <span style="color:var(--status-fail)">*</span>
                     </label>
-                    <select id="adminNotifCategory" class="form-input" style="width:100%;min-height:40px;font-weight:600;">
+                    <select id="adminNotifCategory" class="form-input"
+                      style="width:100%;min-height:40px;font-weight:600;">
                       <option value="locked_server">🔒 Locked Room / Server Inaccessible</option>
                       <option value="missing_class">⚠️ Missing Class / Incomplete Upload</option>
                       <option value="exam_upload">📝 Exam Upload Notice</option>
@@ -1993,7 +2046,8 @@
                       style="font-size:12px;font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">
                       Target Audience <span style="color:var(--status-fail)">*</span>
                     </label>
-                    <select id="adminNotifTarget" class="form-input" style="width:100%;min-height:40px;font-weight:600;">
+                    <select id="adminNotifTarget" class="form-input"
+                      style="width:100%;min-height:40px;font-weight:600;">
                       <option value="all">👥 All Teachers (School-Wide)</option>
                       <option value="subject">🎯 Specific Subject (Filter by Subject)</option>
                       <option value="class">🏫 Specific Class (e.g. Year 7, Year 8, Year 9)</option>
@@ -2070,13 +2124,15 @@
         </div>
 
         <!-- OneSignal Push Notification Gateway Configuration Card (Collapsible Dropdown Accordion) -->
-        <div class="card notif-gateway-card" id="adminGatewayCard" style="box-shadow:0 4px 16px rgba(0,0,0,0.05);margin-bottom:24px;padding:0;overflow:hidden;">
+        <div class="card notif-gateway-card" id="adminGatewayCard"
+          style="box-shadow:0 4px 16px rgba(0,0,0,0.05);margin-bottom:24px;padding:0;overflow:hidden;">
           <div class="card-header cbt-collapsible-header" id="adminGatewayHeader"
             style="cursor:pointer;user-select:none;display:flex;align-items:center;justify-content:space-between;margin-bottom:0;flex-wrap:wrap;gap:12px;padding:16px 22px;"
             title="Click to expand or collapse push notification settings">
             <div style="flex:1;min-width:240px">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-                <h3 style="margin:0;font-size:15.5px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:8px;">
+                <h3
+                  style="margin:0;font-size:15.5px;font-weight:800;color:var(--text);display:flex;align-items:center;gap:8px;">
                   <span>📱</span> Device Push Notification Gateway (OneSignal)
                 </h3>
                 <div id="adminPushGatewayBadge" class="menu-status-pill"
@@ -2141,10 +2197,14 @@
               <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
                 <div style="font-size:11.5px;color:var(--text-muted);">
                   Need a free account? Get your App ID at <a href="https://onesignal.com" target="_blank" rel="noopener"
-                    style="color:var(--accent);font-weight:600;text-decoration:underline;">onesignal.com</a> (Free forever
+                    style="color:var(--accent);font-weight:600;text-decoration:underline;">onesignal.com</a> (Free
+                  forever
                   for school staff).
-                  <div style="margin-top:6px;font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:6px;padding:6px 10px;">
-                    📲 <strong>iPhone Staff Note:</strong> Apple requires iOS users to open the portal in <em>Safari</em> and tap <em>Share &rarr; Add to Home Screen</em> to receive push notifications. Chrome on iOS does not support Web Push.
+                  <div
+                    style="margin-top:6px;font-size:11px;color:#93c5fd;background:rgba(59,130,246,0.08);border:1px solid rgba(59,130,246,0.2);border-radius:6px;padding:6px 10px;">
+                    📲 <strong>iPhone Staff Note:</strong> Apple requires iOS users to open the portal in
+                    <em>Safari</em> and tap <em>Share &rarr; Add to Home Screen</em> to receive push notifications.
+                    Chrome on iOS does not support Web Push.
                   </div>
                 </div>
 
@@ -2280,6 +2340,11 @@
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
         <span style="font-size:13px;font-weight:600;color:var(--text)" id="cbtPreviewCountDisplay">Questions</span>
         <button type="button" class="btn btn-secondary btn-sm" id="cbtPreviewAddQuestionBtn">➕ Add Question</button>
+      </div>
+
+      <!-- Data-quality warning: shown when questions have no answer or prefixed options -->
+      <div id="cbtPreviewQualityWarn"
+        style="display:none;align-items:flex-start;gap:8px;background:#3b1a00;border:1px solid #c0680a;border-radius:6px;padding:10px 14px;margin-bottom:10px;font-size:12.5px;color:#ffb347;line-height:1.5">
       </div>
 
       <div class="q-preview-list" id="cbtPreviewModalQuestionsList"></div>
@@ -2563,7 +2628,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js?v=4.8"></script>
   <script src="js/cbt-catalog.js?v=5.2"></script>
-  <script src="js/admin.js?v=6.9"></script>
+  <script src="js/admin.js?v=7.1"></script>
 </body>
 
 </html>
