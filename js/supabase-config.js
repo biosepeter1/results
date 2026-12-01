@@ -335,12 +335,146 @@ const dbClient = {
     };
   },
 
-  formatRetakeBadgeHtml(dateStr, escapeFn) {
+  _retakeModalSeq: 0,
+  _retakeModalEntries: new Map(),
+
+  parseRetakeAttemptEntries(retakeNote, origMax, targetMax) {
+    if (!retakeNote) return [];
+    const factor = (origMax && targetMax && origMax !== targetMax) ? (Number(targetMax) / Number(origMax)) : 1;
+    return String(retakeNote).split("|").map(part => part.trim()).filter(Boolean).map(part => {
+      // Matches: "prev: 25 (50%) on Nov 30" or "retake: 28 (56%) on Dec 1"
+      const m = part.match(/^(prev|retake)\s*:\s*([\d.]+)\s*(?:\((\d+(?:\.\d+)?)%\))?(?:\s+on\s+(.+))?$/i);
+      if (!m) return { kind: "other", rawText: part, scaledScore: null, rawScore: null, pct: null, dateLabel: "" };
+      const rawNum = parseFloat(m[2]);
+      const scaledNum = !isNaN(rawNum) ? Math.round(rawNum * factor * 100) / 100 : null;
+      const pctVal = m[3] !== undefined ? parseFloat(m[3]) : (origMax > 0 && !isNaN(rawNum) ? Math.round((rawNum / origMax) * 100) : null);
+      return {
+        kind: m[1].toLowerCase(),
+        rawText: part,
+        rawScore: isNaN(rawNum) ? m[2] : rawNum,
+        scaledScore: scaledNum,
+        pct: pctVal,
+        dateLabel: (m[4] || "").trim()
+      };
+    });
+  },
+
+  registerRetakeModalEntry(payload) {
+    if (!payload) return null;
+    if (this._retakeModalEntries.size > 2000) {
+      this._retakeModalEntries.clear();
+    }
+    const id = ++this._retakeModalSeq;
+    this._retakeModalEntries.set(id, payload);
+    return id;
+  },
+
+  formatRetakeBadgeHtml(dateStr, escapeFn, modalPayload) {
     const esc = escapeFn || (s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c])));
     const info = this.parseRetakeDateInfo(dateStr);
     if (!info.isRetake) return "";
-    const tip = info.retakeNote ? `Retake record (${info.retakeNote})` : "Retake attempt recorded";
-    return `<span title="${esc(tip)}" style="display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:1px 6px;margin-left:5px;border-radius:3px;background:rgba(99,102,241,0.16);color:#6366f1;border:1px solid rgba(99,102,241,0.35);font-weight:700;letter-spacing:0.02em;vertical-align:middle;">RETAKE</span>`;
+    const id = modalPayload ? this.registerRetakeModalEntry({ ...modalPayload, date: dateStr }) : null;
+    const clickAttr = id ? ` onclick="event.stopPropagation(); if(window.dbClient && window.dbClient.showRetakeDetailsModal) window.dbClient.showRetakeDetailsModal(${id});"` : "";
+    const cursorStyle = id ? "cursor:pointer;" : "";
+    const tip = id ? "Click to see full retake comparison & scaled marks" : (info.retakeNote ? `Retake (${info.retakeNote})` : "Retake attempt recorded");
+    return `<span title="${esc(tip)}"${clickAttr} style="${cursorStyle}display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:2px 6px;margin-left:5px;border-radius:4px;background:rgba(99,102,241,0.18);color:#818cf8;border:1px solid rgba(99,102,241,0.45);font-weight:700;letter-spacing:0.02em;vertical-align:middle;">&#8635; RETAKE</span>`;
+  },
+
+  showRetakeDetailsModal(id) {
+    const item = this._retakeModalEntries.get(Number(id));
+    if (!item || typeof document === "undefined") return;
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+    const info = this.parseRetakeDateInfo(item.date);
+    const origMax = Number(item.origMax) || null;
+    const targetMax = Number(item.targetMax) || origMax;
+    const hasScale = !!(origMax && targetMax && origMax !== targetMax);
+    const curRaw = parseFloat(item.rawScore !== undefined ? item.rawScore : item.score);
+    const curScaled = (item.scaledScore !== undefined && !isNaN(parseFloat(item.scaledScore)))
+      ? parseFloat(item.scaledScore)
+      : (hasScale && !isNaN(curRaw) ? Math.round(curRaw * (targetMax / origMax) * 100) / 100 : curRaw);
+    const curPct = !isNaN(parseFloat(item.pct)) ? parseFloat(item.pct) : 0;
+    const attempts = this.parseRetakeAttemptEntries(info.retakeNote, origMax, targetMax);
+    const hasLowerSecondAttempt = attempts.some(a => a.kind === "retake");
+
+    const maxLabel = targetMax ? ` of ${targetMax}` : "";
+    const curDisplay = !isNaN(curScaled) ? `${curScaled}${maxLabel}` : esc(item.score || "-");
+    const curRawDisplay = (!isNaN(curRaw) && origMax) ? `${curRaw} of ${origMax}` : (!isNaN(curRaw) ? `${curRaw}` : "-");
+
+    let modal = document.getElementById("sharedRetakeDetailsModal");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "sharedRetakeDetailsModal";
+      modal.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;";
+      modal.addEventListener("click", (e) => { if (e.target === modal) modal.style.display = "none"; });
+      document.body.appendChild(modal);
+    }
+
+    const otherCardsHtml = attempts.length ? attempts.map(a => {
+      if (a.rawScore === null) {
+        return `<div style="padding:12px 14px;border-radius:8px;background:var(--surface-alt,rgba(255,255,255,0.04));border:1px solid var(--border,rgba(148,163,184,0.22));">${esc(a.rawText)}</div>`;
+      }
+      const otherDisp = (hasScale && a.scaledScore !== null) ? `${a.scaledScore} of ${targetMax}` : `${a.rawScore}${origMax ? " of " + origMax : ""}`;
+      const otherRawDisp = origMax ? `${a.rawScore} of ${origMax}` : `${a.rawScore}`;
+      const isSecondLower = a.kind === "retake";
+      const chipLabel = isSecondLower ? "2nd Attempt (Lower — Not Used)" : "1st Attempt (Replaced by Retake)";
+      const diffScaled = (!isNaN(curScaled) && a.scaledScore !== null) ? Math.round((curScaled - a.scaledScore) * 100) / 100 : null;
+      const diffRaw = !isNaN(curRaw) ? Math.round((curRaw - Number(a.rawScore)) * 100) / 100 : null;
+      const diffText = (diffScaled !== null && diffScaled > 0)
+        ? `Improved by +${diffScaled}${targetMax ? "/" + targetMax : ""}${hasScale && diffRaw ? ` (+${diffRaw} raw)` : ""}`
+        : (isSecondLower ? `Higher earlier score (${curDisplay}) preserved` : "Earlier attempt");
+
+      return `
+        <div style="padding:12px 14px;border-radius:8px;background:var(--surface-alt,rgba(255,255,255,0.04));border:1px solid var(--border,rgba(148,163,184,0.22));">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.03em;color:var(--text-muted,#94a3b8);">${chipLabel}</span>
+            ${a.dateLabel ? `<span style="font-size:11px;color:var(--text-muted,#94a3b8);">${esc(a.dateLabel)}</span>` : ""}
+          </div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <div>
+              <span style="font-size:17px;font-weight:700;color:var(--text,#e2e8f0);">${esc(otherDisp)}</span>
+              ${hasScale ? `<span style="font-size:12px;color:var(--text-muted,#94a3b8);margin-left:6px;">(raw: ${esc(otherRawDisp)})</span>` : ""}
+            </div>
+            ${a.pct !== null ? `<span style="font-size:13px;font-weight:700;color:var(--text-muted,#94a3b8);">${a.pct}%</span>` : ""}
+          </div>
+          <div style="font-size:11.5px;color:#818cf8;margin-top:5px;font-weight:600;">${esc(diffText)}</div>
+        </div>
+      `;
+    }).join("") : `<div style="font-size:12.5px;color:var(--text-muted,#94a3b8);">Retake attempt recorded on ${esc(info.baseDate)}.</div>`;
+
+    const keptLabel = hasLowerSecondAttempt ? "1st Attempt (Higher Score Kept)" : "Retake Score (Recorded & Active)";
+    modal.innerHTML = `
+      <div style="width:100%;max-width:460px;background:var(--surface,#0f172a);color:var(--text,#f8fafc);border:1px solid var(--border,rgba(148,163,184,0.25));border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,0.5);overflow:hidden;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--border,rgba(148,163,184,0.18));background:rgba(99,102,241,0.1);">
+          <div>
+            <div style="font-size:14px;font-weight:800;display:flex;align-items:center;gap:6px;">
+              <span style="color:#818cf8;">&#8635;</span> Retake Score Breakdown
+            </div>
+            <div style="font-size:12px;color:var(--text-muted,#94a3b8);margin-top:2px;">${esc(item.student || "Student")} · ${esc(item.subject || "Subject")}${item.term ? " · " + esc(item.term) : ""}</div>
+          </div>
+          <button type="button" onclick="document.getElementById('sharedRetakeDetailsModal').style.display='none'" style="background:none;border:none;color:var(--text-muted,#94a3b8);font-size:20px;cursor:pointer;line-height:1;padding:4px 8px;">&times;</button>
+        </div>
+        <div style="padding:16px 18px;display:flex;flex-direction:column;gap:12px;">
+          <div style="padding:14px;border-radius:8px;background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.35);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.03em;color:#10b981;">${keptLabel}</span>
+              <span style="font-size:11px;color:var(--text-muted,#94a3b8);">${esc(info.baseDate)}</span>
+            </div>
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+              <div>
+                <span style="font-size:20px;font-weight:800;color:#10b981;">${esc(curDisplay)}</span>
+                ${hasScale ? `<span style="font-size:12px;color:var(--text-muted,#94a3b8);margin-left:6px;">(raw: ${esc(curRawDisplay)})</span>` : ""}
+              </div>
+              <span style="font-size:15px;font-weight:800;color:#10b981;">${curPct}%</span>
+            </div>
+          </div>
+          ${otherCardsHtml}
+          <div style="font-size:11.5px;line-height:1.45;color:var(--text-muted,#94a3b8);padding:8px 10px;border-radius:6px;background:rgba(99,102,241,0.08);border:1px solid rgba(99,102,241,0.2);">
+            ${hasScale ? `Both scores above are converted to the active <strong>/${targetMax}</strong> scale alongside raw <strong>/${origMax}</strong> marks for clear comparison. ` : ""}This subject has already been retaken and is automatically excluded from Mandatory Rewrite.
+          </div>
+        </div>
+      </div>
+    `;
+    modal.style.display = "flex";
   },
 
   mergeAttemptGroup(rows) {
