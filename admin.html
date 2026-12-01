@@ -886,7 +886,10 @@
               <!-- Search in student drill-down -->
               <div class="dash-student-search-bar"
                 style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
-                <input type="search" id="dashStudentSearchInput"
+                <input type="search" id="dashStudentSearchInput" name="dash_student_filter"
+                  autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                  data-lpignore="true" data-1p-ignore="true" readonly
+                  onpointerdown="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')"
                   placeholder="Quick search student name, reg no, or class..."
                   style="max-width:320px;padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:13px;">
                 <div style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
@@ -1030,7 +1033,9 @@
             </div>
             <div class="filter-control">
               <label for="scoresSearchInput">SEARCH</label>
-              <input id="scoresSearchInput" type="search" placeholder="Filter by student name or reg number">
+              <input id="scoresSearchInput" name="scores_table_filter" type="search" autocomplete="off"
+                data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
+                onfocus="this.removeAttribute('readonly')" placeholder="Filter by student name or reg number">
             </div>
           </div>
         </section>
@@ -1173,8 +1178,9 @@
           <div class="teacher-toolbar"
             style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
             <div class="teacher-search" style="flex:1;min-width:260px">
-              <input type="search" class="search-input" id="teacherSearchInput"
-                placeholder="Filter by teacher name, username, or subject...">
+              <input type="search" class="search-input" id="teacherSearchInput" name="teacher_table_filter"
+                autocomplete="off" data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
+                onfocus="this.removeAttribute('readonly')" placeholder="Filter by teacher name, username, or subject...">
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <button class="btn btn-secondary btn-sm" id="downloadTeachersExcelBtn" type="button"
@@ -1590,7 +1596,9 @@
               </div>
               <div class="filter-control" style="flex:1.6;min-width:200px">
                 <label for="cbtFilterSearch">SEARCH EXAM OR TEACHER</label>
-                <input id="cbtFilterSearch" type="search" placeholder="Filter by title, teacher name, subject...">
+                <input id="cbtFilterSearch" name="cbt_exam_filter" type="search" autocomplete="off"
+                  data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
+                  onfocus="this.removeAttribute('readonly')" placeholder="Filter by title, teacher name, subject...">
               </div>
               <div style="display:flex;align-items:center;padding-bottom:2px">
                 <button type="button" class="btn btn-secondary btn-sm" id="cbtClearFiltersBtn"
@@ -1722,8 +1730,9 @@
                   <span style="font-size:11px">Compass Collection: <code>cbtApp_v2.subjects</code></span>
                 </div>
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                  <input type="search" class="search-input" id="cbtSubjectSearchInput"
-                    placeholder="Filter subjects or IDs..." style="width:200px">
+                  <input type="search" class="search-input" id="cbtSubjectSearchInput" name="cbt_subject_filter"
+                    autocomplete="off" data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
+                    onfocus="this.removeAttribute('readonly')" placeholder="Filter subjects or IDs..." style="width:200px">
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtExportSubjectsJsonBtn"
                     title="Export subjects as JSON for MongoDB Compass">Export subjects.json</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtResetSubjectsBtn"
@@ -2182,7 +2191,8 @@
                     REST API Key (App API Key) <span style="color:var(--status-fail)">*</span>
                   </label>
                   <div style="position:relative;display:flex;align-items:center;">
-                    <input type="password" id="adminOneSignalRestKey" class="form-input" placeholder="os_v2_app_..."
+                    <input type="password" id="adminOneSignalRestKey" name="onesignal_rest_api_key"
+                      autocomplete="new-password" data-lpignore="true" class="form-input" placeholder="os_v2_app_..."
                       style="width:100%;font-family:monospace;font-size:12.5px;min-height:38px;padding-right:40px;">
                     <button type="button" id="adminToggleRestKeyVisibilityBtn" title="Show / Hide Key"
                       style="position:absolute;right:8px;background:none;border:none;cursor:pointer;font-size:14px;color:var(--text-muted);padding:4px;"

@@ -475,7 +475,9 @@
             </div>
             <div class="filter-control">
               <label for="q">Search</label>
-              <input id="q" type="search" placeholder="Filter by student name or reg number">
+              <input id="q" name="teacher_student_filter" type="search" autocomplete="off"
+                data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
+                onfocus="this.removeAttribute('readonly')" placeholder="Filter by student name or reg number">
             </div>
           </div>
 

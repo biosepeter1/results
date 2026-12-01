@@ -318,7 +318,10 @@ function initDashboardEvents() {
   }
   if (aSel) aSel.addEventListener("change", () => renderExecutiveDashboard());
   if (sSel) sSel.addEventListener("change", () => renderExecutiveDashboard());
-  if (qInput) qInput.addEventListener("input", () => renderDashboardStudentActionCenter());
+  if (qInput) {
+    qInput.value = "";
+    qInput.addEventListener("input", () => renderDashboardStudentActionCenter());
+  }
 
   const setSubjectViewTab = (view) => {
     dashSubjectView = view;
