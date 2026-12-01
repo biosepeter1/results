@@ -3283,11 +3283,11 @@ $("uploadScoresBtn").onclick = async () => {
     const subjectList = Object.keys(parsedSubjects);
     setUploadProgress(15, "Preparing records across " + subjectList.length + " subjects...");
 
-    const allRowsToSave = [];
+    const rawRowsToSave = [];
     for (const sub of subjectList) {
       const rows = parsedSubjects[sub];
       rows.forEach(r => {
-        allRowsToSave.push({
+        rawRowsToSave.push({
           term,
           student: (r.student || r.name || "").toUpperCase(),
           reg: r.reg || r.regNo || r.admNo || "",
@@ -3301,7 +3301,9 @@ $("uploadScoresBtn").onclick = async () => {
       });
     }
 
-    setUploadProgress(40, "Writing records to Supabase in batches...");
+    // Deduplicate multi-attempt rows before writing to Supabase (keep highest mark per student/subject)
+    const allRowsToSave = deduplicateScoreRows(rawRowsToSave);
+    setUploadProgress(40, "Writing " + allRowsToSave.length.toLocaleString() + " records to Supabase in batches...");
     await window.dbClient.saveScoresBatch(allRowsToSave, term);
 
     // Automatic Push Notification to Teachers of Uploaded Subjects
@@ -7019,6 +7021,7 @@ let adminSortCol = "student";
 let adminSortAsc = true;
 
 const SCORES_CACHE_KEY = "admin_exam_scores_cache_v3";
+const SCORES_META_KEY = "admin_exam_scores_meta_v1";
 
 // ── Per-Term Score Conversion ──────────────────────────────────────────
 const SCORE_CONVERSION_KEY = "SCORE_CONVERSION_SETTING_v1";
@@ -7448,17 +7451,37 @@ function cleanupObsoleteStorage() {
   });
 }
 
+function getScoresCacheMeta() {
+  try {
+    const raw = localStorage.getItem(SCORES_META_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; }
+}
+
+function isLocalCacheStaleComparedToMeta(candidate, meta) {
+  if (!meta || !candidate) return false;
+  if (meta.version && candidate.version && meta.version !== candidate.version && (meta.timestamp || 0) >= (candidate.timestamp || 0)) {
+    return true;
+  }
+  return (meta.timestamp || 0) > (candidate.timestamp || 0) + 1000;
+}
+
 // Background auto-hydration from IndexedDB
 (async () => {
   try {
     const idbData = await idbScoreStorage.get("admin_scores");
     if (idbData && Array.isArray(idbData.rows) && idbData.rows.length > 0) {
-      if (!_memoryCachedScores || !_memoryCachedScores.rows || _memoryCachedScores.rows.length < idbData.rows.length) {
-        _memoryCachedScores = idbData;
-        if (typeof allScoreRows !== "undefined" && (!allScoreRows || allScoreRows.length === 0)) {
-          allScoreRows = idbData.rows;
+      const dedupedIdbRows = deduplicateScoreRows(idbData.rows);
+      const normalizedIdb = { ...idbData, rows: dedupedIdbRows };
+      const idbTs = Number(normalizedIdb.timestamp) || 0;
+      const memTs = Number(_memoryCachedScores && _memoryCachedScores.timestamp) || 0;
+      const idbIsNewer = !_memoryCachedScores || !_memoryCachedScores.rows || idbTs > memTs || (normalizedIdb.version && _memoryCachedScores.version !== normalizedIdb.version && idbTs >= memTs);
+      if (idbIsNewer) {
+        _memoryCachedScores = normalizedIdb;
+        if (typeof allScoreRows !== "undefined") {
+          allScoreRows = dedupedIdbRows;
           if (typeof buildAdminTermTabs === "function") buildAdminTermTabs();
-          if (typeof updateAdminFreshness === "function") updateAdminFreshness(idbData.lastUpdatedText || "Saved device copy", false);
+          if (typeof updateAdminFreshness === "function") updateAdminFreshness(normalizedIdb.lastUpdatedText || "Saved device copy", false);
         }
       }
     }
@@ -7466,28 +7489,36 @@ function cleanupObsoleteStorage() {
 })();
 
 function deduplicateScoreRows(rows) {
+  if (window.dbClient && typeof window.dbClient.deduplicateScoreRows === "function") {
+    return window.dbClient.deduplicateScoreRows(rows);
+  }
   if (!Array.isArray(rows) || !rows.length) return [];
+  const norm = (v) => String(v || "").trim().toUpperCase().replace(/\s+/g, " ");
   const map = new Map();
   rows.forEach(r => {
-    const reg = (r.reg || "").trim().toUpperCase();
-    const st = (r.student || r.name || "").trim().toUpperCase();
-    const sub = (r.subject || "").trim().toUpperCase();
-    const cls = (r.class || r.className || "").trim().toUpperCase();
-    const arm = (r.arm || "").trim().toUpperCase();
-    const term = (r.term || "").trim().toUpperCase();
-    const key = `${term}|${reg || st}|${sub}|${cls}|${arm}`;
+    const reg = norm(r.reg || r.regNo || r.admNo || r.admissionNumber);
+    const isValidReg = !!reg && reg !== "UNDEFINED" && reg !== "NULL" && reg !== "-";
+    const st = norm(r.student || r.name);
+    const sub = norm(r.subject);
+    const cls = norm(r.class || r.className);
+    const term = norm(r.term);
+    const key = `${term}|${isValidReg ? ("R:" + reg) : ("S:" + st + "|" + cls)}|${sub}`;
 
-    const rawScore = r.score !== undefined ? parseFloat(r.score) : NaN;
-    const rawPct = r.pct !== undefined ? parseFloat(r.pct) : NaN;
+    const rawScore = r.score !== undefined && r.score !== "" ? parseFloat(r.score) : NaN;
+    const rawPct = r.pct !== undefined && r.pct !== "" ? parseFloat(r.pct) : NaN;
     const scoreVal = !isNaN(rawScore) ? rawScore : (!isNaN(rawPct) ? rawPct : -1);
+    const pctVal = !isNaN(rawPct) ? rawPct : -1;
 
     if (!map.has(key)) {
-      map.set(key, { row: r, score: scoreVal });
+      map.set(key, { row: r, score: scoreVal, pct: pctVal });
     } else {
       const existing = map.get(key);
-      // If new row has a higher score (e.g. resit or updated mark), keep the higher one!
-      if (scoreVal > existing.score) {
-        map.set(key, { row: r, score: scoreVal });
+      if (
+        scoreVal > existing.score ||
+        (scoreVal === existing.score && pctVal > existing.pct) ||
+        (scoreVal === existing.score && pctVal === existing.pct && !existing.row.arm && r.arm)
+      ) {
+        map.set(key, { row: r, score: scoreVal, pct: pctVal });
       }
     }
   });
@@ -7499,12 +7530,15 @@ function getCachedScores() {
   if (_memoryCachedScores && Array.isArray(_memoryCachedScores.rows) && _memoryCachedScores.rows.length > 0) {
     return _memoryCachedScores;
   }
+
+  const meta = getScoresCacheMeta();
+
   try {
     // 1. Primary admin cache from localStorage
     const primaryRaw = localStorage.getItem(SCORES_CACHE_KEY);
     if (primaryRaw) {
       const parsed = JSON.parse(primaryRaw);
-      if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
+      if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0 && !isLocalCacheStaleComparedToMeta(parsed, meta)) {
         parsed.rows = deduplicateScoreRows(parsed.rows);
         _memoryCachedScores = parsed;
         return parsed;
@@ -7528,13 +7562,15 @@ function getCachedScores() {
           const rows = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.rows) ? parsed.rows : null);
           if (rows && rows.length > 0) {
             const res = {
-              rows,
+              rows: deduplicateScoreRows(rows),
               version: parsed.version || "",
               lastUpdatedText: parsed.lastUpdatedText || "Saved device copy",
               timestamp: parsed.timestamp || Date.now()
             };
-            _memoryCachedScores = res;
-            return res;
+            if (!isLocalCacheStaleComparedToMeta(res, meta)) {
+              _memoryCachedScores = res;
+              return res;
+            }
           }
         }
       } catch (e) { }
@@ -7583,11 +7619,12 @@ function setCachedScores(rows, version, timeStr) {
     }
   }
 
+  const dedupedRows = deduplicateScoreRows(rows);
   const cacheObj = {
     version: version || "",
     timestamp: Date.now(),
     lastUpdatedText: timeStr || new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }),
-    rows
+    rows: dedupedRows
   };
 
   _memoryCachedScores = cacheObj;
@@ -7598,13 +7635,22 @@ function setCachedScores(rows, version, timeStr) {
   // 2. Free up localStorage by deleting duplicate/stale backup keys
   cleanupObsoleteStorage();
 
-  // 3. Save single copy to localStorage
+  // 3. Persist lightweight freshness metadata so stale localStorage copies can never mask newer IndexedDB records
+  try {
+    localStorage.setItem(SCORES_META_KEY, JSON.stringify({
+      version: cacheObj.version,
+      timestamp: cacheObj.timestamp,
+      lastUpdatedText: cacheObj.lastUpdatedText
+    }));
+  } catch (_) { }
+
+  // 4. Save copy to localStorage; if quota exceeded, remove stale primary payload so IndexedDB remains authoritative
   try {
     const payload = JSON.stringify(cacheObj);
     localStorage.setItem(SCORES_CACHE_KEY, payload);
   } catch (err) {
-    // If browser hits 5MB limit on localStorage, IndexedDB safely preserves all records
-    console.info("localStorage 5MB limit handled safely; records preserved in IndexedDB.");
+    try { localStorage.removeItem(SCORES_CACHE_KEY); } catch (_) { }
+    console.info("localStorage 5MB limit handled safely; stale localStorage copy cleared and records preserved in IndexedDB.");
   }
 }
 
@@ -7620,7 +7666,14 @@ function updateAdminFreshness(timeStr, isOffline = false) {
 }
 
 async function loadStudentScores(force = false) {
-  const cached = getCachedScores();
+  let cached = getCachedScores();
+  if (!cached) {
+    const idbData = await idbScoreStorage.get("admin_scores");
+    if (idbData && Array.isArray(idbData.rows) && idbData.rows.length > 0) {
+      cached = { ...idbData, rows: deduplicateScoreRows(idbData.rows) };
+      _memoryCachedScores = cached;
+    }
+  }
 
   // If in-memory records are already loaded and not forcing, just re-apply filters
   if (!force && allScoreRows.length) {
@@ -7710,9 +7763,15 @@ async function loadStudentScores(force = false) {
     }
   } catch (e) {
     console.warn("Supabase scores fetch error:", e);
-    const savedCache = getCachedScores();
+    let savedCache = getCachedScores();
+    if (!savedCache) {
+      const idbData = await idbScoreStorage.get("admin_scores");
+      if (idbData && Array.isArray(idbData.rows) && idbData.rows.length > 0) {
+        savedCache = { ...idbData, rows: deduplicateScoreRows(idbData.rows) };
+      }
+    }
     if (savedCache && Array.isArray(savedCache.rows) && savedCache.rows.length > 0) {
-      allScoreRows = savedCache.rows;
+      allScoreRows = deduplicateScoreRows(savedCache.rows);
       updateAdminFreshness(savedCache.lastUpdatedText || "Earlier session", true);
       buildAdminTermTabs();
     } else {

@@ -413,7 +413,8 @@ async function checkForTeacherScoreUpdates(silent = true) {
 
     const clean = (teacher.username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
     const cached = getTeacherCache(clean);
-    const currentVer = cached?.version || teacherLastSyncedVersion;
+    const meta = getTeacherCacheMeta(clean);
+    const currentVer = cached?.version || meta?.version || teacherLastSyncedVersion;
 
     if (!currentVer || cloudVer !== currentVer || allRows.length === 0) {
       console.log("New examination records detected in Supabase cloud. Syncing teacher portal...");
@@ -545,63 +546,182 @@ async function doLogin() {
 $go.addEventListener("click", doLogin);
 [$u, $p].forEach(el => el.addEventListener("keydown", e => e.key === "Enter" && doLogin()));
 
-// ── Data Loader & Local Storage Cache ──
+// ── Data Loader & Local Storage + IndexedDB Cache ──
 const TEACHER_CACHE_PREFIX = "teacher_cache_v3_";
+const TEACHER_CACHE_META_PREFIX = "teacher_cache_meta_v1_";
+const _memoryTeacherCache = {};
+
+const idbTeacherStorage = {
+  dbPromise: null,
+  getDb() {
+    if (typeof indexedDB === "undefined") return Promise.resolve(null);
+    if (!this.dbPromise) {
+      this.dbPromise = new Promise((resolve) => {
+        try {
+          const req = indexedDB.open("HoneylandTeacherCacheDB", 1);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains("scores_store")) db.createObjectStore("scores_store");
+          };
+          req.onsuccess = (e) => resolve(e.target.result);
+          req.onerror = () => resolve(null);
+        } catch (err) { resolve(null); }
+      });
+    }
+    return this.dbPromise;
+  },
+  async set(key, val) {
+    try {
+      const db = await this.getDb();
+      if (!db) return false;
+      return new Promise(resolve => {
+        const tx = db.transaction("scores_store", "readwrite");
+        tx.objectStore("scores_store").put(val, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (e) { return false; }
+  },
+  async get(key) {
+    try {
+      const db = await this.getDb();
+      if (!db) return null;
+      return new Promise(resolve => {
+        const tx = db.transaction("scores_store", "readonly");
+        const req = tx.objectStore("scores_store").get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    } catch (e) { return null; }
+  },
+  async del(key) {
+    try {
+      const db = await this.getDb();
+      if (!db) return false;
+      return new Promise(resolve => {
+        const tx = db.transaction("scores_store", "readwrite");
+        tx.objectStore("scores_store").delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (e) { return false; }
+  }
+};
 
 function deduplicateScoreRows(rows) {
+  if (window.dbClient && typeof window.dbClient.deduplicateScoreRows === "function") {
+    return window.dbClient.deduplicateScoreRows(rows);
+  }
   if (!Array.isArray(rows) || !rows.length) return [];
+  const norm = (v) => String(v || "").trim().toUpperCase().replace(/\s+/g, " ");
   const map = new Map();
   rows.forEach(r => {
-    const reg = (r.reg || "").trim().toUpperCase();
-    const st = (r.student || r.name || "").trim().toUpperCase();
-    const sub = (r.subject || "").trim().toUpperCase();
-    const cls = (r.class || r.className || "").trim().toUpperCase();
-    const arm = (r.arm || "").trim().toUpperCase();
-    const term = (r.term || "").trim().toUpperCase();
-    const key = `${term}|${reg || st}|${sub}|${cls}|${arm}`;
+    const reg = norm(r.reg || r.regNo || r.admNo || r.admissionNumber);
+    const isValidReg = !!reg && reg !== "UNDEFINED" && reg !== "NULL" && reg !== "-";
+    const st = norm(r.student || r.name);
+    const sub = norm(r.subject);
+    const cls = norm(r.class || r.className);
+    const term = norm(r.term);
+    const key = `${term}|${isValidReg ? ("R:" + reg) : ("S:" + st + "|" + cls)}|${sub}`;
 
-    const rawScore = r.score !== undefined ? parseFloat(r.score) : NaN;
-    const rawPct = r.pct !== undefined ? parseFloat(r.pct) : NaN;
+    const rawScore = r.score !== undefined && r.score !== "" ? parseFloat(r.score) : NaN;
+    const rawPct = r.pct !== undefined && r.pct !== "" ? parseFloat(r.pct) : NaN;
     const scoreVal = !isNaN(rawScore) ? rawScore : (!isNaN(rawPct) ? rawPct : -1);
+    const pctVal = !isNaN(rawPct) ? rawPct : -1;
 
     if (!map.has(key)) {
-      map.set(key, { row: r, score: scoreVal });
+      map.set(key, { row: r, score: scoreVal, pct: pctVal });
     } else {
       const existing = map.get(key);
-      // If new row has a higher score (e.g. resit or updated mark), keep the higher one!
-      if (scoreVal > existing.score) {
-        map.set(key, { row: r, score: scoreVal });
+      if (
+        scoreVal > existing.score ||
+        (scoreVal === existing.score && pctVal > existing.pct) ||
+        (scoreVal === existing.score && pctVal === existing.pct && !existing.row.arm && r.arm)
+      ) {
+        map.set(key, { row: r, score: scoreVal, pct: pctVal });
       }
     }
   });
   return Array.from(map.values()).map(v => v.row);
 }
 
-function getTeacherCache(username) {
+function getTeacherCacheMeta(username) {
   try {
     const clean = (username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
-    const raw = localStorage.getItem(TEACHER_CACHE_PREFIX + clean);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    const raw = localStorage.getItem(TEACHER_CACHE_META_PREFIX + clean);
+    return raw ? JSON.parse(raw) : null;
   } catch (e) { return null; }
 }
 
-function setTeacherCache(username, data) {
+function getTeacherCache(username) {
   try {
     const clean = (username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
-    localStorage.setItem(TEACHER_CACHE_PREFIX + clean, JSON.stringify(data));
+    if (_memoryTeacherCache[clean] && Array.isArray(_memoryTeacherCache[clean].rows)) {
+      return _memoryTeacherCache[clean];
+    }
+    const raw = localStorage.getItem(TEACHER_CACHE_PREFIX + clean);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const meta = getTeacherCacheMeta(clean);
+    if (meta && parsed) {
+      const staleByVer = meta.version && parsed.version && meta.version !== parsed.version && (meta.timestamp || 0) >= (parsed.timestamp || 0);
+      const staleByTime = (meta.timestamp || 0) > (parsed.timestamp || 0) + 1000;
+      if (staleByVer || staleByTime) return null;
+    }
+    if (parsed && Array.isArray(parsed.rows)) {
+      parsed.rows = deduplicateScoreRows(parsed.rows);
+      _memoryTeacherCache[clean] = parsed;
+    }
+    return parsed;
+  } catch (e) { return null; }
+}
+
+async function getTeacherCacheAsync(username) {
+  const syncCached = getTeacherCache(username);
+  if (syncCached && Array.isArray(syncCached.rows) && syncCached.rows.length > 0) return syncCached;
+  const clean = (username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
+  const idbData = await idbTeacherStorage.get("teacher_" + clean);
+  if (idbData && Array.isArray(idbData.rows) && idbData.rows.length > 0) {
+    const deduped = { ...idbData, rows: deduplicateScoreRows(idbData.rows) };
+    _memoryTeacherCache[clean] = deduped;
+    return deduped;
+  }
+  return syncCached;
+}
+
+function setTeacherCache(username, data) {
+  const clean = (username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
+  const payload = {
+    ...data,
+    rows: deduplicateScoreRows(data && Array.isArray(data.rows) ? data.rows : [])
+  };
+  _memoryTeacherCache[clean] = payload;
+  idbTeacherStorage.set("teacher_" + clean, payload).catch(() => { });
+  try {
+    localStorage.setItem(TEACHER_CACHE_META_PREFIX + clean, JSON.stringify({
+      version: payload.version || "",
+      timestamp: payload.timestamp || Date.now(),
+      lastUpdatedText: payload.lastUpdatedText || ""
+    }));
+  } catch (_) { }
+  try {
+    localStorage.setItem(TEACHER_CACHE_PREFIX + clean, JSON.stringify(payload));
   } catch (err) {
-    console.warn("localStorage quota exceeded (handled safely):", err);
+    try { localStorage.removeItem(TEACHER_CACHE_PREFIX + clean); } catch (_) { }
+    console.warn("localStorage quota exceeded; cleared stale local copy and stored in IndexedDB:", err);
   }
 }
 
 function clearTeacherCache(username) {
   try {
     const clean = (username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
+    delete _memoryTeacherCache[clean];
     localStorage.removeItem(TEACHER_CACHE_PREFIX + clean);
+    localStorage.removeItem(TEACHER_CACHE_META_PREFIX + clean);
+    idbTeacherStorage.del("teacher_" + clean).catch(() => { });
     // On shared school computers: clean up any other teacher traces
     Object.keys(localStorage).forEach(k => {
-      if (k.startsWith(TEACHER_CACHE_PREFIX)) {
+      if (k.startsWith(TEACHER_CACHE_PREFIX) || k.startsWith(TEACHER_CACHE_META_PREFIX)) {
         localStorage.removeItem(k);
       }
     });
@@ -622,7 +742,7 @@ async function loadData() {
   await syncTeacherScoreConversion();
   allRows = [];
   const clean = (teacher.username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
-  const cached = getTeacherCache(clean);
+  const cached = await getTeacherCacheAsync(clean);
   const hasSubjectRestriction = teacher.subjects && teacher.subjects.length > 0;
   const hasClassRestriction = teacher.classes && teacher.classes.length > 0;
 
@@ -642,6 +762,7 @@ async function loadData() {
   // 2. If cached data matches cloud version, USE IT DIRECTLY!
   if (isCloudAvailable && cloudVersion && cached && cached.version && cached.version === cloudVersion && Array.isArray(cached.rows) && cached.rows.length > 0) {
     allRows = deduplicateScoreRows(cached.rows);
+    teacherLastSyncedVersion = cached.version;
     showTeacherFreshness(cached.lastUpdatedText || new Date(cached.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), false);
     return;
   }
@@ -649,6 +770,7 @@ async function loadData() {
   // 3. Fallback: If offline, but this teacher loaded before:
   if (!isCloudAvailable && cached && Array.isArray(cached.rows) && cached.rows.length > 0) {
     allRows = deduplicateScoreRows(cached.rows);
+    if (cached.version) teacherLastSyncedVersion = cached.version;
     showTeacherFreshness(cached.lastUpdatedText || "Earlier session", true);
     return;
   }
@@ -664,6 +786,7 @@ async function loadData() {
     // If Supabase returned empty results but device has saved scores, keep device copy!
     if ((!rawScores || rawScores.length === 0) && cached && Array.isArray(cached.rows) && cached.rows.length > 0) {
       allRows = deduplicateScoreRows(cached.rows);
+      if (cached.version) teacherLastSyncedVersion = cached.version;
       showTeacherFreshness(cached.lastUpdatedText || "Earlier session", true);
       return;
     }
@@ -704,8 +827,10 @@ async function loadData() {
 
     // Store ONLY this teacher's authorized rows in their private cache
     if (allRows.length > 0) {
+      const savedVersion = cloudVersion || now.toISOString();
+      teacherLastSyncedVersion = savedVersion;
       setTeacherCache(clean, {
-        version: cloudVersion || now.toISOString(),
+        version: savedVersion,
         timestamp: Date.now(),
         lastUpdatedText: timeStr,
         rows: allRows
@@ -716,7 +841,8 @@ async function loadData() {
   } catch (e) {
     console.warn("loadData fetch error:", e);
     if (cached && Array.isArray(cached.rows) && cached.rows.length > 0) {
-      allRows = cached.rows;
+      allRows = deduplicateScoreRows(cached.rows);
+      if (cached.version) teacherLastSyncedVersion = cached.version;
       showTeacherFreshness(cached.lastUpdatedText || "Earlier session", true);
     } else {
       throw new Error("Unable to load examination scores from Supabase. Check your connection.");

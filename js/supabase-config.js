@@ -304,6 +304,49 @@ const dbClient = {
   // ══════════════════════════════════════════════════════════
   // 3. STUDENT EXAMINATION SCORES (Fast Parallel & Filtered)
   // ══════════════════════════════════════════════════════════
+  buildScoreDedupKey(r) {
+    const norm = (v) => String(v || "").trim().toUpperCase().replace(/\s+/g, " ");
+    const reg = norm(r.reg || r.regNo || r.admNo || r.admissionNumber);
+    const isValidReg = !!reg && reg !== "UNDEFINED" && reg !== "NULL" && reg !== "-";
+    const st = norm(r.student || r.name);
+    const sub = norm(r.subject);
+    const cls = norm(r.class || r.className);
+    const term = norm(r.term);
+    // Omit arm so arm updates or "Unassigned" vs assigned arms still deduplicate to one record per student/subject/term
+    const identity = isValidReg ? ("R:" + reg) : ("S:" + st + "|" + cls);
+    return `${term}|${identity}|${sub}`;
+  },
+
+  getScoreComparableValue(r) {
+    const rawScore = r && r.score !== undefined && r.score !== "" ? parseFloat(r.score) : NaN;
+    const rawPct = r && r.pct !== undefined && r.pct !== "" ? parseFloat(r.pct) : NaN;
+    return !isNaN(rawScore) ? rawScore : (!isNaN(rawPct) ? rawPct : -1);
+  },
+
+  deduplicateScoreRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return [];
+    const map = new Map();
+    rows.forEach(r => {
+      const key = this.buildScoreDedupKey(r);
+      const scoreVal = this.getScoreComparableValue(r);
+      const pctVal = !isNaN(parseFloat(r.pct)) ? parseFloat(r.pct) : -1;
+      if (!map.has(key)) {
+        map.set(key, { row: r, score: scoreVal, pct: pctVal });
+      } else {
+        const existing = map.get(key);
+        // Keep the highest mark (e.g. retake improvement); break exact ties using higher pct or non-empty arm/reg
+        if (
+          scoreVal > existing.score ||
+          (scoreVal === existing.score && pctVal > existing.pct) ||
+          (scoreVal === existing.score && pctVal === existing.pct && !existing.row.arm && r.arm)
+        ) {
+          map.set(key, { row: r, score: scoreVal, pct: pctVal });
+        }
+      }
+    });
+    return Array.from(map.values()).map(v => v.row);
+  },
+
   async getScores(term, subjects, classes) {
     const sb = getSupabase();
     if (!sb) return [];
@@ -364,54 +407,163 @@ const dbClient = {
     const sb = getSupabase();
     if (!sb || !rows || !rows.length) return false;
     try {
-      // 1. Delete previous records ONLY for the subjects present in this upload
-      // (Prevents wiping other subjects when uploading in batches or single-subject files)
+      const normalizeForDb = (r) => ({
+        term: term || r.term || "",
+        student: String(r.student || r.name || "").toUpperCase().trim(),
+        reg: String(r.reg || r.regNo || r.admNo || r.admissionNumber || "").trim(),
+        subject: String(r.subject || "").trim(),
+        class: String(r.class || r.className || "").trim(),
+        arm: String(r.arm || "").trim(),
+        score: String(r.score ?? ""),
+        pct: Number(r.pct || r.percentage || 0),
+        exam_date: String(r.exam_date || r.date || r.dateTime || new Date().toISOString()).trim()
+      });
+
+      const isSameDbRecord = (dbRow, incRow) => {
+        const eq = (a, b) => String(a || "").trim().toUpperCase() === String(b || "").trim().toUpperCase();
+        return eq(dbRow.student, incRow.student) &&
+          eq(dbRow.reg, incRow.reg) &&
+          eq(dbRow.subject, incRow.subject) &&
+          eq(dbRow.class, incRow.class) &&
+          eq(dbRow.arm, incRow.arm) &&
+          String(dbRow.score ?? "").trim() === String(incRow.score ?? "").trim() &&
+          Number(dbRow.pct || 0) === Number(incRow.pct || 0) &&
+          String(dbRow.exam_date || "").trim() === String(incRow.exam_date || "").trim();
+      };
+
+      // Deduplicate uploaded rows first so cumulative exports keep only the highest mark per student/subject
+      const normalizedIncoming = this.deduplicateScoreRows(rows.map(normalizeForDb));
+      const idsToDelete = [];
+      let rowsToInsert = normalizedIncoming;
+
+      // 1. Key-scoped smart merge per (term, subjectsInUpload) so partial/retake CSVs NEVER wipe other students,
+      //    and upgraded retakes replace older lower attempts cleanly without leaving duplicate rows.
       if (term) {
-        const subjectsInUpload = [...new Set(rows.map(r => r.subject).filter(Boolean))];
-        if (subjectsInUpload.length > 0) {
-          for (let s = 0; s < subjectsInUpload.length; s += 20) {
-            const subSlice = subjectsInUpload.slice(s, s + 20);
-            await sb.from("exam_results").delete().eq("term", term).in("subject", subSlice);
+        const subjectsInUpload = [...new Set(normalizedIncoming.map(r => r.subject).filter(Boolean))];
+        const existingRows = [];
+        const pageSize = 1000;
+        for (let s = 0; s < subjectsInUpload.length; s += 20) {
+          const subSlice = subjectsInUpload.slice(s, s + 20);
+          let from = 0;
+          while (true) {
+            const { data, error } = await sb.from("exam_results")
+              .select("id,term,student,reg,subject,class,arm,score,pct,exam_date")
+              .eq("term", term)
+              .in("subject", subSlice)
+              .range(from, from + pageSize - 1);
+            if (error) throw error;
+            if (!data || data.length === 0) break;
+            existingRows.push(...data);
+            if (data.length < pageSize) break;
+            from += pageSize;
           }
+        }
+
+        const existingByKey = new Map();
+        existingRows.forEach(r => {
+          const k = this.buildScoreDedupKey(r);
+          if (!existingByKey.has(k)) existingByKey.set(k, []);
+          existingByKey.get(k).push(r);
+        });
+
+        const incomingByKey = new Map();
+        normalizedIncoming.forEach(r => incomingByKey.set(this.buildScoreDedupKey(r), r));
+
+        rowsToInsert = [];
+        incomingByKey.forEach((incRow, key) => {
+          const dbGroup = existingByKey.get(key) || [];
+          if (!dbGroup.length) {
+            rowsToInsert.push(incRow);
+            return;
+          }
+          // Find best existing DB record for this key
+          let bestDb = dbGroup[0];
+          let bestDbScore = this.getScoreComparableValue(bestDb);
+          for (let i = 1; i < dbGroup.length; i++) {
+            const val = this.getScoreComparableValue(dbGroup[i]);
+            if (val > bestDbScore) {
+              bestDb = dbGroup[i];
+              bestDbScore = val;
+            }
+          }
+          const incScore = this.getScoreComparableValue(incRow);
+          if (incScore < bestDbScore) {
+            // Preserve higher existing DB score; clean up any redundant lower DB duplicates
+            dbGroup.forEach(r => { if (r.id !== bestDb.id) idsToDelete.push(r.id); });
+          } else if (dbGroup.length === 1 && isSameDbRecord(bestDb, incRow)) {
+            // Identical row already exists cleanly — skip unnecessary delete/insert
+          } else {
+            dbGroup.forEach(r => idsToDelete.push(r.id));
+            rowsToInsert.push(incRow);
+          }
+        });
+
+        // Deduplicate any pre-existing multi-attempt leftovers on untouched students in these subjects
+        existingByKey.forEach((dbGroup, key) => {
+          if (incomingByKey.has(key) || dbGroup.length <= 1) return;
+          let bestDb = dbGroup[0];
+          let bestDbScore = this.getScoreComparableValue(bestDb);
+          for (let i = 1; i < dbGroup.length; i++) {
+            const val = this.getScoreComparableValue(dbGroup[i]);
+            if (val > bestDbScore) {
+              bestDb = dbGroup[i];
+              bestDbScore = val;
+            }
+          }
+          dbGroup.forEach(r => { if (r.id !== bestDb.id) idsToDelete.push(r.id); });
+        });
+
+        for (let d = 0; d < idsToDelete.length; d += 100) {
+          const slice = idsToDelete.slice(d, d + 100);
+          const { error: delErr } = await sb.from("exam_results").delete().in("id", slice);
+          if (delErr) throw delErr;
         }
       }
 
-      // 2. Insert records in chunks of 500 with a brief breather
+      // 2. Insert new/updated records in chunks of 500 with a brief breather
       const chunkSize = 500;
-      for (let i = 0; i < rows.length; i += chunkSize) {
-        const chunk = rows.slice(i, i + chunkSize).map(r => ({
-          term: term || r.term,
-          student: (r.student || r.name || "").toUpperCase().trim(),
-          reg: (r.reg || r.regNo || r.admNo || r.admissionNumber || "").trim(),
-          subject: (r.subject || "").trim(),
-          class: (r.class || r.className || "").trim(),
-          arm: (r.arm || "").trim(),
-          score: String(r.score ?? ""),
-          pct: Number(r.pct || r.percentage || 0),
-          exam_date: r.date || r.dateTime || new Date().toISOString()
-        }));
+      for (let i = 0; i < rowsToInsert.length; i += chunkSize) {
+        const chunk = rowsToInsert.slice(i, i + chunkSize);
         const { error } = await sb.from("exam_results").insert(chunk);
         if (error) throw error;
         // Brief 40ms yield to allow PostgreSQL WAL buffers to flush smoothly
         await new Promise(res => setTimeout(res, 40));
       }
 
-      // 3. Bump version document and update live_terms in Supabase
+      // 3. Bump version document and update live_terms in Supabase using accurate term totals
       const nowIso = new Date().toISOString();
       await sb.from("exam_meta").upsert({
         key: "version",
         last_updated: nowIso,
-        meta: { lastUpdated: nowIso, timestamp: Date.now(), term, totalRecords: rows.length }
+        meta: { lastUpdated: nowIso, timestamp: Date.now(), term, totalRecords: normalizedIncoming.length }
       }, { onConflict: "key" });
 
       try {
+        const targetTerm = term || "First Test";
+        let termTotal = normalizedIncoming.length;
+        const termSubjects = new Set(normalizedIncoming.map(r => r.subject).filter(Boolean));
+        if (term) {
+          termTotal = 0;
+          termSubjects.clear();
+          let from = 0;
+          while (true) {
+            const { data } = await sb.from("exam_results")
+              .select("subject")
+              .eq("term", term)
+              .range(from, from + 999);
+            if (!data || !data.length) break;
+            termTotal += data.length;
+            data.forEach(r => { if (r.subject) termSubjects.add(r.subject); });
+            if (data.length < 1000) break;
+            from += 1000;
+          }
+        }
         const { data: currMeta } = await sb.from("exam_meta").select("meta").eq("key", "live_terms").maybeSingle();
         const liveMap = (currMeta && currMeta.meta) ? { ...currMeta.meta } : {};
-        const subjectSet = new Set(rows.map(r => r.subject).filter(Boolean));
-        liveMap[term || "First Test"] = {
-          term: term || "First Test",
-          count: rows.length,
-          subjectsCount: subjectSet.size || 21,
+        liveMap[targetTerm] = {
+          term: targetTerm,
+          count: termTotal,
+          subjectsCount: termSubjects.size || 21,
           date: nowIso
         };
         await sb.from("exam_meta").upsert({
@@ -543,17 +695,8 @@ const dbClient = {
       const termSubjects = {};
 
       all.forEach(r => {
-        const reg = (r.reg || "").trim().toUpperCase();
-        const st = (r.student || "").trim().toUpperCase();
-        const sub = (r.subject || "").trim().toUpperCase();
-        const cls = (r.class || "").trim().toUpperCase();
-        const arm = (r.arm || "").trim().toUpperCase();
-        const term = (r.term || "").trim().toUpperCase();
-        const key = `${term}|${reg || st}|${sub}|${cls}|${arm}`;
-
-        const rawScore = r.score !== undefined ? parseFloat(r.score) : NaN;
-        const rawPct = r.pct !== undefined ? parseFloat(r.pct) : NaN;
-        const scoreVal = !isNaN(rawScore) ? rawScore : (!isNaN(rawPct) ? rawPct : -1);
+        const key = this.buildScoreDedupKey(r);
+        const scoreVal = this.getScoreComparableValue(r);
 
         if (!bestMap.has(key)) {
           bestMap.set(key, { id: r.id, score: scoreVal, term: r.term, subject: r.subject });
@@ -582,7 +725,8 @@ const dbClient = {
       const batchSize = 100;
       for (let i = 0; i < duplicateIds.length; i += batchSize) {
         const slice = duplicateIds.slice(i, i + batchSize);
-        await sb.from("exam_results").delete().in("id", slice);
+        const { error: delErr } = await sb.from("exam_results").delete().in("id", slice);
+        if (delErr) throw delErr;
       }
 
       // Bump version document so all teacher portals auto-sync
@@ -612,7 +756,7 @@ const dbClient = {
       return {
         scanned: all.length,
         removed: duplicateIds.length,
-        remaining: seen.size
+        remaining: bestMap.size
       };
     } catch (err) {
       console.error("Supabase cleanAllDuplicates error:", err);
