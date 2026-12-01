@@ -608,6 +608,22 @@ const idbTeacherStorage = {
   }
 };
 
+function getTeacherRetakeInfo(dateStr) {
+  if (window.dbClient && typeof window.dbClient.parseRetakeDateInfo === "function") {
+    return window.dbClient.parseRetakeDateInfo(dateStr);
+  }
+  const raw = String(dateStr || "").trim();
+  const match = raw.match(/\s*·\s*\[Retake(?:\s*·\s*([^\]]+))?\]\s*$/i);
+  if (!match) return { baseDate: raw || "-", isRetake: false, retakeNote: "" };
+  return { baseDate: raw.slice(0, match.index).trim() || "-", isRetake: true, retakeNote: (match[1] || "").trim() };
+}
+
+function getTeacherRetakeBadgeHtml(info) {
+  if (!info || !info.isRetake) return "";
+  const tip = info.retakeNote ? `Retake record (${info.retakeNote})` : "Retake attempt recorded";
+  return `<span title="${esc(tip)}" style="display:inline-flex;align-items:center;font-size:10px;padding:1px 6px;margin-left:5px;border-radius:3px;background:rgba(99,102,241,0.16);color:#6366f1;border:1px solid rgba(99,102,241,0.35);font-weight:700;letter-spacing:0.02em;vertical-align:middle;">RETAKE</span>`;
+}
+
 function deduplicateScoreRows(rows) {
   if (window.dbClient && typeof window.dbClient.deduplicateScoreRows === "function") {
     return window.dbClient.deduplicateScoreRows(rows);
@@ -1503,11 +1519,12 @@ function renderTableOnly() {
 
         const maxMark = getTeacherSubjectMaxMark(sc, s.term || currentTerm);
         const exactScoreDisplay = sc.score !== undefined ? (maxMark ? `${sc.score}/${maxMark}` : sc.score) : (maxMark ? `${sc.pct}/${maxMark}` : sc.pct);
+        const rtInfo = getTeacherRetakeInfo(sc.date);
 
         return `
                 <div id="${cardId}" style="padding:10px 12px; background:var(--surface); border:1px solid ${borderColor}; border-left:4px solid ${borderLeftColor}; border-radius:var(--radius); transition:all 0.25s ease;">
                   <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:6px;">
-                    <span style="font-weight:600; font-size:12px; color:var(--text); line-height:1.3;">${esc(sc.subject)}</span>
+                    <span style="font-weight:600; font-size:12px; color:var(--text); line-height:1.3;">${esc(sc.subject)}${getTeacherRetakeBadgeHtml(rtInfo)}</span>
                     <span style="font-size:10px; font-weight:700; padding:1px 5px; border-radius:3px; background:${badgeBg}; color:${badgeColor}; white-space:nowrap;">
                       ${badgeText}
                     </span>
@@ -1516,6 +1533,7 @@ function renderTableOnly() {
                     <span style="font-size:11px; color:var(--text-muted);">Exact Score: <strong style="color:var(--text); font-size:13px;">${esc(exactScoreDisplay)}</strong></span>
                     <span style="font-size:13px; font-weight:700; color:${badgeColor};">${sc.pct}%</span>
                   </div>
+                  ${rtInfo.isRetake && rtInfo.retakeNote ? `<div style="font-size:10px;color:#6366f1;font-weight:600;margin-top:3px;">${esc(rtInfo.retakeNote)}</div>` : ""}
                   <div style="height:4px; width:100%; background:var(--surface-alt); border-radius:2px; overflow:hidden; margin-top:5px;">
                     <div style="width:${Math.min(100, Math.max(0, sc.pct))}%; height:100%; background:${borderLeftColor};"></div>
                   </div>
@@ -1598,9 +1616,13 @@ function renderTableOnly() {
       statusLabel = "Pass";
     }
 
+    const rtInfo = getTeacherRetakeInfo(r.date);
     const scoreDisplay = (dispScore !== rawScore)
       ? `${dispScore} <span style="font-size:10px;color:var(--text-muted,#8892b0)">(raw:${rawScore})</span>`
       : esc(r.score);
+    const retakeSubHtml = (rtInfo.isRetake && rtInfo.retakeNote)
+      ? `<div style="font-size:10px;color:#6366f1;font-weight:600;">${esc(rtInfo.retakeNote)}</div>`
+      : "";
 
     const tr = document.createElement("tr");
     tr.innerHTML = `
@@ -1610,10 +1632,10 @@ function renderTableOnly() {
       <td data-label="Subject">${esc(r.subject)}</td>
       <td data-label="Class">${esc(r.class)}</td>
       <td data-label="Arm">${esc(r.arm)}</td>
-      <td data-label="Score" class="numeric">${scoreDisplay}</td>
+      <td data-label="Score" class="numeric">${scoreDisplay}${getTeacherRetakeBadgeHtml(rtInfo)}${retakeSubHtml}</td>
       <td data-label="Percentage" class="numeric">${pctVal}%</td>
       <td data-label="Status"><span class="status-text ${statusClass}">${statusLabel}</span></td>
-      <td data-label="Date &amp; Time" class="muted-cell">${esc(r.date)}</td>
+      <td data-label="Date &amp; Time" class="muted-cell">${esc(rtInfo.baseDate)}</td>
     `;
     frag.appendChild(tr);
   });
@@ -1710,6 +1732,7 @@ window.openTeacherStudentScoreModal = function (studentId, isResit = false) {
 
       const maxMark = getTeacherSubjectMaxMark(sc, s.term || currentTerm);
       const modalScoreDisplay = sc.score !== undefined ? (maxMark ? `${esc(sc.score)}/${maxMark}` : esc(sc.score)) : "-";
+      const rtInfo = getTeacherRetakeInfo(sc.date);
 
       return `
         <tr style="border-bottom:1px solid var(--border-subtle); ${rowBg}">
@@ -1717,8 +1740,12 @@ window.openTeacherStudentScoreModal = function (studentId, isResit = false) {
           <td style="padding:10px 8px;font-weight:600;color:var(--text);">
             ${esc(sc.subject)}
             ${isRewrite ? `<span style="font-size:10px;padding:2px 6px;margin-left:6px;border-radius:3px;background:#f59e0b;color:#fff;font-weight:700;letter-spacing:0.02em;">REWRITE</span>` : ""}
+            ${getTeacherRetakeBadgeHtml(rtInfo)}
           </td>
-          <td style="padding:10px 8px;text-align:center;font-weight:600;">${modalScoreDisplay}</td>
+          <td style="padding:10px 8px;text-align:center;font-weight:600;">
+            ${modalScoreDisplay}
+            ${rtInfo.isRetake && rtInfo.retakeNote ? `<div style="font-size:10px;color:#6366f1;font-weight:600;margin-top:2px;">${esc(rtInfo.retakeNote)}</div>` : ""}
+          </td>
           <td style="padding:10px 8px;text-align:center;font-weight:700;color:${isP ? '#10b981' : (isRewrite ? '#f59e0b' : '#ef4444')};">${sc.pct}%</td>
           <td style="padding:10px 8px;text-align:center;font-weight:700;">${grade}</td>
           <td style="padding:10px 8px;text-align:center;">

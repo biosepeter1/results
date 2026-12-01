@@ -323,28 +323,101 @@ const dbClient = {
     return !isNaN(rawScore) ? rawScore : (!isNaN(rawPct) ? rawPct : -1);
   },
 
-  deduplicateScoreRows(rows) {
-    if (!Array.isArray(rows) || !rows.length) return [];
-    const map = new Map();
-    rows.forEach(r => {
-      const key = this.buildScoreDedupKey(r);
-      const scoreVal = this.getScoreComparableValue(r);
-      const pctVal = !isNaN(parseFloat(r.pct)) ? parseFloat(r.pct) : -1;
-      if (!map.has(key)) {
-        map.set(key, { row: r, score: scoreVal, pct: pctVal });
-      } else {
-        const existing = map.get(key);
-        // Keep the highest mark (e.g. retake improvement); break exact ties using higher pct or non-empty arm/reg
-        if (
-          scoreVal > existing.score ||
-          (scoreVal === existing.score && pctVal > existing.pct) ||
-          (scoreVal === existing.score && pctVal === existing.pct && !existing.row.arm && r.arm)
-        ) {
-          map.set(key, { row: r, score: scoreVal, pct: pctVal });
-        }
+  parseRetakeDateInfo(dateStr) {
+    const raw = String(dateStr || "").trim();
+    const match = raw.match(/\s*·\s*\[Retake(?:\s*·\s*([^\]]+))?\]\s*$/i);
+    if (!match) return { baseDate: raw || "-", isRetake: false, retakeNote: "" };
+    const baseDate = raw.slice(0, match.index).trim() || "-";
+    return {
+      baseDate,
+      isRetake: true,
+      retakeNote: (match[1] || "").trim()
+    };
+  },
+
+  formatRetakeBadgeHtml(dateStr, escapeFn) {
+    const esc = escapeFn || (s => String(s || "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c])));
+    const info = this.parseRetakeDateInfo(dateStr);
+    if (!info.isRetake) return "";
+    const tip = info.retakeNote ? `Retake record (${info.retakeNote})` : "Retake attempt recorded";
+    return `<span title="${esc(tip)}" style="display:inline-flex;align-items:center;gap:3px;font-size:10px;padding:1px 6px;margin-left:5px;border-radius:3px;background:rgba(99,102,241,0.16);color:#6366f1;border:1px solid rgba(99,102,241,0.35);font-weight:700;letter-spacing:0.02em;vertical-align:middle;">RETAKE</span>`;
+  },
+
+  mergeAttemptGroup(rows) {
+    if (!Array.isArray(rows) || !rows.length) return null;
+    if (rows.length === 1) return rows[0];
+
+    let bestIdx = 0;
+    let bestScore = this.getScoreComparableValue(rows[0]);
+    let bestPct = !isNaN(parseFloat(rows[0].pct)) ? parseFloat(rows[0].pct) : -1;
+    for (let i = 1; i < rows.length; i++) {
+      const sc = this.getScoreComparableValue(rows[i]);
+      const pc = !isNaN(parseFloat(rows[i].pct)) ? parseFloat(rows[i].pct) : -1;
+      if (
+        sc > bestScore ||
+        (sc === bestScore && pc > bestPct) ||
+        (sc === bestScore && pc === bestPct && !rows[bestIdx].arm && rows[i].arm)
+      ) {
+        bestIdx = i;
+        bestScore = sc;
+        bestPct = pc;
+      }
+    }
+
+    const best = { ...rows[bestIdx] };
+    const bestRawDate = best.exam_date || best.date || "";
+    const bestParsed = this.parseRetakeDateInfo(bestRawDate);
+    const bestBaseTime = Date.parse(bestParsed.baseDate) || 0;
+
+    const noteParts = [];
+    const seenNotes = new Set();
+    const pushNote = (n) => {
+      const clean = String(n || "").trim();
+      if (clean && !seenNotes.has(clean)) {
+        seenNotes.add(clean);
+        noteParts.push(clean);
+      }
+    };
+    if (bestParsed.retakeNote) bestParsed.retakeNote.split("|").forEach(pushNote);
+
+    rows.forEach((o, idx) => {
+      if (idx === bestIdx) return;
+      const oParsed = this.parseRetakeDateInfo(o.exam_date || o.date || "");
+      if (oParsed.retakeNote) oParsed.retakeNote.split("|").forEach(pushNote);
+
+      const oScore = String(o.score ?? "").trim();
+      const oPct = !isNaN(parseFloat(o.pct)) ? `${Math.round(parseFloat(o.pct))}%` : "";
+      const oBaseTime = Date.parse(oParsed.baseDate) || 0;
+      const labelPrefix = (oBaseTime && bestBaseTime && oBaseTime > bestBaseTime) ? "retake" : "prev";
+      const oDateShort = (oParsed.baseDate && oParsed.baseDate !== "-") ? oParsed.baseDate.replace(/,\s*\d{4}.*$/, "") : "";
+      const scoreStr = oPct ? `${oScore} (${oPct})` : oScore;
+      // Avoid recording an identical re-upload of the exact same score+date as a retake
+      const sameScoreAndDate = String(best.score ?? "").trim() === oScore &&
+        oParsed.baseDate && bestParsed.baseDate && oParsed.baseDate === bestParsed.baseDate;
+      if (scoreStr && !sameScoreAndDate) {
+        pushNote(`${labelPrefix}: ${scoreStr}${oDateShort ? " on " + oDateShort : ""}`);
       }
     });
-    return Array.from(map.values()).map(v => v.row);
+
+    if (noteParts.length > 0) {
+      const annotated = `${bestParsed.baseDate} · [Retake · ${noteParts.join(" | ")}]`;
+      if (best.exam_date !== undefined) best.exam_date = annotated;
+      if (best.date !== undefined || best.exam_date === undefined) best.date = annotated;
+    }
+    return best;
+  },
+
+  deduplicateScoreRows(rows) {
+    if (!Array.isArray(rows) || !rows.length) return [];
+    const groups = new Map();
+    rows.forEach(r => {
+      const key = this.buildScoreDedupKey(r);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
+    });
+    const out = [];
+    groups.forEach(group => out.push(this.mergeAttemptGroup(group)));
+    return out;
   },
 
   async getScores(term, subjects, classes) {
@@ -476,41 +549,45 @@ const dbClient = {
             rowsToInsert.push(incRow);
             return;
           }
-          // Find best existing DB record for this key
-          let bestDb = dbGroup[0];
-          let bestDbScore = this.getScoreComparableValue(bestDb);
-          for (let i = 1; i < dbGroup.length; i++) {
-            const val = this.getScoreComparableValue(dbGroup[i]);
-            if (val > bestDbScore) {
-              bestDb = dbGroup[i];
-              bestDbScore = val;
-            }
-          }
-          const incScore = this.getScoreComparableValue(incRow);
-          if (incScore < bestDbScore) {
-            // Preserve higher existing DB score; clean up any redundant lower DB duplicates
-            dbGroup.forEach(r => { if (r.id !== bestDb.id) idsToDelete.push(r.id); });
-          } else if (dbGroup.length === 1 && isSameDbRecord(bestDb, incRow)) {
-            // Identical row already exists cleanly — skip unnecessary delete/insert
+          const bestDbMerged = this.mergeAttemptGroup(dbGroup);
+          const mergedAll = this.mergeAttemptGroup([...dbGroup, incRow]);
+          const mergedDateChanged = String(mergedAll.exam_date || "") !== String(bestDbMerged.exam_date || "");
+
+          if (dbGroup.length === 1 && !mergedDateChanged && isSameDbRecord(dbGroup[0], mergedAll)) {
+            // Identical row (and retake metadata) already exists cleanly — skip delete/insert
           } else {
             dbGroup.forEach(r => idsToDelete.push(r.id));
-            rowsToInsert.push(incRow);
+            const cleanInsert = {
+              term: mergedAll.term,
+              student: mergedAll.student,
+              reg: mergedAll.reg,
+              subject: mergedAll.subject,
+              class: mergedAll.class,
+              arm: mergedAll.arm,
+              score: mergedAll.score,
+              pct: mergedAll.pct,
+              exam_date: mergedAll.exam_date || incRow.exam_date
+            };
+            rowsToInsert.push(cleanInsert);
           }
         });
 
-        // Deduplicate any pre-existing multi-attempt leftovers on untouched students in these subjects
+        // Deduplicate any pre-existing multi-attempt leftovers on untouched students in these subjects, preserving retake notes
         existingByKey.forEach((dbGroup, key) => {
           if (incomingByKey.has(key) || dbGroup.length <= 1) return;
-          let bestDb = dbGroup[0];
-          let bestDbScore = this.getScoreComparableValue(bestDb);
-          for (let i = 1; i < dbGroup.length; i++) {
-            const val = this.getScoreComparableValue(dbGroup[i]);
-            if (val > bestDbScore) {
-              bestDb = dbGroup[i];
-              bestDbScore = val;
-            }
-          }
-          dbGroup.forEach(r => { if (r.id !== bestDb.id) idsToDelete.push(r.id); });
+          const merged = this.mergeAttemptGroup(dbGroup);
+          dbGroup.forEach(r => idsToDelete.push(r.id));
+          rowsToInsert.push({
+            term: merged.term,
+            student: merged.student,
+            reg: merged.reg,
+            subject: merged.subject,
+            class: merged.class,
+            arm: merged.arm,
+            score: merged.score,
+            pct: merged.pct,
+            exam_date: merged.exam_date
+          });
         });
 
         for (let d = 0; d < idsToDelete.length; d += 100) {
@@ -688,28 +765,30 @@ const dbClient = {
         else from += pageSize;
       }
 
-      // Track the best / highest score per student per subject
+      // Group attempts per student per subject per term, keeping the best mark with Retake metadata
+      const groupedRows = new Map();
+      all.forEach(r => {
+        const key = this.buildScoreDedupKey(r);
+        if (!groupedRows.has(key)) groupedRows.set(key, []);
+        groupedRows.get(key).push(r);
+      });
+
       const bestMap = new Map();
       const duplicateIds = [];
+      const retakeDateUpdates = [];
       const termCounts = {};
       const termSubjects = {};
 
-      all.forEach(r => {
-        const key = this.buildScoreDedupKey(r);
-        const scoreVal = this.getScoreComparableValue(r);
-
-        if (!bestMap.has(key)) {
-          bestMap.set(key, { id: r.id, score: scoreVal, term: r.term, subject: r.subject });
-        } else {
-          const existing = bestMap.get(key);
-          // If this record has a HIGHER mark (e.g. resit or grade correction), keep it and delete the lower one!
-          if (scoreVal > existing.score) {
-            duplicateIds.push(existing.id);
-            bestMap.set(key, { id: r.id, score: scoreVal, term: r.term, subject: r.subject });
-          } else {
-            // Existing record already has a higher or equal mark, mark this one for deletion
-            duplicateIds.push(r.id);
-          }
+      groupedRows.forEach((group, key) => {
+        const merged = this.mergeAttemptGroup(group);
+        bestMap.set(key, { id: merged.id, term: merged.term, subject: merged.subject });
+        if (group.length > 1) {
+          group.forEach(r => {
+            if (r.id !== merged.id) duplicateIds.push(r.id);
+            else if (String(r.exam_date || "") !== String(merged.exam_date || "")) {
+              retakeDateUpdates.push({ id: merged.id, exam_date: merged.exam_date });
+            }
+          });
         }
       });
 
@@ -720,6 +799,11 @@ const dbClient = {
         if (!termSubjects[tName]) termSubjects[tName] = new Set();
         if (item.subject) termSubjects[tName].add(item.subject);
       });
+
+      // Annotate winning rows with their Retake note before removing redundant lower duplicate IDs
+      for (const upd of retakeDateUpdates) {
+        await sb.from("exam_results").update({ exam_date: upd.exam_date }).eq("id", upd.id);
+      }
 
       // Delete duplicates in batches of 100
       const batchSize = 100;

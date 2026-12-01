@@ -1402,6 +1402,7 @@ window.openStudentScoreModal = function (studentId, isResit = false) {
       else if (isRewrite) { grade = "F"; remark = "Mandatory Rewrite"; }
 
       const rowBg = (isResit && isRewrite) ? "background:rgba(245,158,11,0.08);" : "";
+      const rtInfo = getScoreRetakeInfo(sc.date);
 
       return `
         <tr style="border-bottom:1px solid var(--border-subtle); ${rowBg}">
@@ -1409,10 +1410,12 @@ window.openStudentScoreModal = function (studentId, isResit = false) {
           <td style="padding:10px 8px;font-weight:600;color:var(--text);">
             ${esc(sc.subject)}
             ${isRewrite ? `<span style="font-size:10px;padding:2px 6px;margin-left:6px;border-radius:3px;background:#f59e0b;color:#fff;font-weight:700;letter-spacing:0.02em;">REWRITE</span>` : ""}
+            ${getScoreRetakeBadgeHtml(rtInfo)}
           </td>
           <td style="padding:10px 8px;text-align:center;font-weight:600;">
             ${sc.scaledScore !== undefined && !isNaN(sc.scaledScore) ? `${sc.scaledScore} of ${sc.maxMark || 20}` : esc(sc.score !== undefined ? sc.score : "-")}
             ${(sc.origMax && sc.maxMark && sc.maxMark !== sc.origMax && !isNaN(sc.rawScore)) ? `<div style="font-size:10px;color:var(--text-muted);font-weight:normal;">(raw: ${sc.rawScore} of ${sc.origMax})</div>` : ""}
+            ${rtInfo.isRetake && rtInfo.retakeNote ? `<div style="font-size:10px;color:#6366f1;font-weight:600;margin-top:2px;">${esc(rtInfo.retakeNote)}</div>` : ""}
           </td>
           <td style="padding:10px 8px;text-align:center;font-weight:700;color:${isP ? '#10b981' : (isRewrite ? '#f59e0b' : '#ef4444')};">${sc.pct}%</td>
           <td style="padding:10px 8px;text-align:center;font-weight:700;">${grade}</td>
@@ -2073,9 +2076,10 @@ function renderDashboardStudentActionCenter() {
           : (rSub.score !== undefined ? rSub.score : rSub.pct);
         const scoreDisplay = `${curScore} of ${maxMark} (${rSub.pct}%)`;
         const hasConversion = rSub.origMax && maxMark !== rSub.origMax;
-        const titleTip = hasConversion
+        const rtInfo = getScoreRetakeInfo(rSub.date);
+        const titleTip = (hasConversion
           ? `Scaled: ${curScore}/${maxMark} (Original raw: ${rSub.rawScore}/${rSub.origMax})`
-          : `Score: ${curScore}/${maxMark}`;
+          : `Score: ${curScore}/${maxMark}`) + (rtInfo.isRetake ? ` · Retake (${rtInfo.retakeNote || "2 attempts"})` : "");
 
         return `
           <span onclick="event.stopPropagation(); window.openStudentScoreModal('${s.id}');" 
@@ -2083,6 +2087,7 @@ function renderDashboardStudentActionCenter() {
             style="cursor:pointer; display:inline-flex; align-items:center; gap:5px; margin:2px 4px 2px 0; padding:4px 9px; border-radius:4px; background:rgba(245,158,11,0.18); color:#d97706; font-size:11px; font-weight:700; border:1px solid rgba(245,158,11,0.45); transition:transform 0.15s, background 0.15s;">
             <span>${esc(rSub.subject)}</span>
             <strong style="background:rgba(245,158,11,0.3); padding:1px 6px; border-radius:3px; color:#b45309;">${scoreDisplay}</strong>
+            ${rtInfo.isRetake ? `<span style="font-size:9px;background:#6366f1;color:#fff;padding:1px 4px;border-radius:2px;font-weight:700;">RETAKE</span>` : ""}
           </span>
         `;
       }).join("");
@@ -2107,9 +2112,10 @@ function renderDashboardStudentActionCenter() {
         const scoreDisplay = `${curScore} of ${maxMark} (${f.pct}%)`;
         const isRewrite = f.pct <= dashRewriteCutoffPct;
         const hasConversion = f.origMax && maxMark !== f.origMax;
-        const titleTip = hasConversion
+        const rtInfo = getScoreRetakeInfo(f.date);
+        const titleTip = (hasConversion
           ? `Scaled: ${curScore}/${maxMark} (Original raw: ${f.rawScore}/${f.origMax})`
-          : `Score: ${curScore}/${maxMark}`;
+          : `Score: ${curScore}/${maxMark}`) + (rtInfo.isRetake ? ` · Retake (${rtInfo.retakeNote || "2 attempts"})` : "");
 
         return `
           <span onclick="event.stopPropagation(); window.openStudentScoreModal('${s.id}');" 
@@ -2118,6 +2124,7 @@ function renderDashboardStudentActionCenter() {
             <span>${esc(f.subject)}</span>
             <strong style="background:${isRewrite ? 'rgba(245,158,11,0.25)' : 'rgba(239,68,68,0.22)'}; padding:1px 5px; border-radius:3px;">${scoreDisplay}</strong>
             ${isRewrite ? `<span style="font-size:9px;background:#f59e0b;color:#fff;padding:1px 4px;border-radius:2px;font-weight:700;">REWRITE</span>` : ''}
+            ${rtInfo.isRetake ? `<span style="font-size:9px;background:#6366f1;color:#fff;padding:1px 4px;border-radius:2px;font-weight:700;">RETAKE</span>` : ''}
           </span>
         `;
       }).join("");
@@ -7491,6 +7498,22 @@ function isLocalCacheStaleComparedToMeta(candidate, meta) {
   } catch (e) { }
 })();
 
+function getScoreRetakeInfo(dateStr) {
+  if (window.dbClient && typeof window.dbClient.parseRetakeDateInfo === "function") {
+    return window.dbClient.parseRetakeDateInfo(dateStr);
+  }
+  const raw = String(dateStr || "").trim();
+  const match = raw.match(/\s*·\s*\[Retake(?:\s*·\s*([^\]]+))?\]\s*$/i);
+  if (!match) return { baseDate: raw || "-", isRetake: false, retakeNote: "" };
+  return { baseDate: raw.slice(0, match.index).trim() || "-", isRetake: true, retakeNote: (match[1] || "").trim() };
+}
+
+function getScoreRetakeBadgeHtml(info) {
+  if (!info || !info.isRetake) return "";
+  const tip = info.retakeNote ? `Retake record (${info.retakeNote})` : "Retake attempt recorded";
+  return `<span title="${esc(tip)}" style="display:inline-flex;align-items:center;font-size:10px;padding:1px 6px;margin-left:5px;border-radius:3px;background:rgba(99,102,241,0.16);color:#6366f1;border:1px solid rgba(99,102,241,0.35);font-weight:700;letter-spacing:0.02em;vertical-align:middle;">RETAKE</span>`;
+}
+
 function deduplicateScoreRows(rows) {
   if (window.dbClient && typeof window.dbClient.deduplicateScoreRows === "function") {
     return window.dbClient.deduplicateScoreRows(rows);
@@ -8173,9 +8196,13 @@ function renderScoresTableOnly() {
       statusLabel = "Pass";
     }
 
+    const rtInfo = getScoreRetakeInfo(r.date);
     const scoreDisplay = (dispScore !== rawScore)
       ? `${dispScore} <span style="font-size:10px;color:var(--text-muted,#8892b0)">(raw:${rawScore})</span>`
       : esc(r.score);
+    const retakeSubHtml = (rtInfo.isRetake && rtInfo.retakeNote)
+      ? `<div style="font-size:10px;color:#6366f1;font-weight:600;">${esc(rtInfo.retakeNote)}</div>`
+      : "";
 
     return `
       <tr>
@@ -8185,10 +8212,10 @@ function renderScoresTableOnly() {
         <td data-label="Subject">${esc(r.subject)}</td>
         <td data-label="Class">${esc(r.class)}</td>
         <td data-label="Arm">${esc(r.arm)}</td>
-        <td data-label="Score" class="numeric">${scoreDisplay}</td>
+        <td data-label="Score" class="numeric">${scoreDisplay}${getScoreRetakeBadgeHtml(rtInfo)}${retakeSubHtml}</td>
         <td data-label="Percentage" class="numeric">${pctVal}%</td>
         <td data-label="Status"><span class="status-text ${statusClass}">${statusLabel}</span></td>
-        <td data-label="Date &amp; Time" class="muted-cell">${esc(r.date)}</td>
+        <td data-label="Date &amp; Time" class="muted-cell">${esc(rtInfo.baseDate)}</td>
       </tr>
     `;
   }).join("");
@@ -8553,12 +8580,14 @@ $("scoresExportCsvBtn").onclick = () => {
     });
     return;
   }
-  const headers = ["#", "Student Name", "Reg Number", "Subject", "Class", "Arm", "Score", "Percentage", "Status", "Date & Time", "Term"];
+  const headers = ["#", "Student Name", "Reg Number", "Subject", "Class", "Arm", "Score", "Percentage", "Status", "Date & Time", "Term", "Retake Note"];
   const rows = sorted.map((r, i) => {
     const rawScore = parseFloat(r.score) || 0;
     const dispScore = applyScoreConversion(rawScore, r.term);
     const convPct = applyPctConversion(rawScore, r.term);
     const pctVal = convPct !== null ? convPct : (r.pct || 0);
+    const rtInfo = getScoreRetakeInfo(r.date);
+    const noteText = rtInfo.isRetake ? `Retake${rtInfo.retakeNote ? " (" + rtInfo.retakeNote + ")" : ""}` : "";
     return [
       i + 1,
       `"${(r.student || "").replace(/"/g, '""')}"`,
@@ -8569,8 +8598,9 @@ $("scoresExportCsvBtn").onclick = () => {
       dispScore,
       `${pctVal}%`,
       pctVal < 50 ? "Fail" : "Pass",
-      `"${(r.date || "").replace(/"/g, '""')}"`,
-      `"${(r.term || "").replace(/"/g, '""')}"`
+      `"${(rtInfo.baseDate || "").replace(/"/g, '""')}"`,
+      `"${(r.term || "").replace(/"/g, '""')}"`,
+      `"${noteText.replace(/"/g, '""')}"`
     ];
   });
   const csv = [headers.join(","), ...rows.map(e => e.join(","))].join("\r\n");
