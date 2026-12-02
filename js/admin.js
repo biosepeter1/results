@@ -143,8 +143,13 @@ function performAdminSignIn() {
   const activeTab = localStorage.getItem("admin_active_tab_v1") || "dashboard";
   initAdminAnnouncementsEvents();
   switchTab(activeTab);
-  // Run teachers, live-terms, and announcements in parallel — don't block the scores tab
-  Promise.all([loadTeachers(), loadLiveTerms(), loadAdminAnnouncements()]).catch(() => { });
+  // Run teachers, live-terms, announcements, and cloud score-version check in parallel
+  Promise.all([
+    loadTeachers(),
+    loadLiveTerms(),
+    loadAdminAnnouncements(),
+    typeof syncAdminScoresWithCloudIfStale === "function" ? syncAdminScoresWithCloudIfStale() : Promise.resolve()
+  ]).catch(() => { });
 }
 
 $("loginForm").onsubmit = (e) => {
@@ -211,6 +216,7 @@ function switchTab(target) {
     loadAdminCbtActiveTerm();
     loadAdminCbtDefaults();
     loadCBTSubmissions();
+    syncCbtSubjectsWithCloud();
     refreshCbtSubjectsCatalog();
     initCbtTermsManager();
   }
@@ -321,6 +327,21 @@ function initDashboardEvents() {
   if (qInput) {
     qInput.value = "";
     qInput.addEventListener("input", () => renderDashboardStudentActionCenter());
+  }
+  const acClsSel = $("dashActionClassFilter");
+  const acArmSel = $("dashActionArmFilter");
+  const acSubSel = $("dashActionSubjectFilter");
+  if (acClsSel) {
+    acClsSel.addEventListener("change", () => {
+      if (acArmSel) acArmSel.value = "";
+      renderDashboardStudentActionCenter();
+    });
+  }
+  if (acArmSel) {
+    acArmSel.addEventListener("change", () => renderDashboardStudentActionCenter());
+  }
+  if (acSubSel) {
+    acSubSel.addEventListener("change", () => renderDashboardStudentActionCenter());
   }
 
   const setSubjectViewTab = (view) => {
@@ -602,9 +623,11 @@ function getDashboardFilteredRows() {
 async function renderExecutiveDashboard() {
   initDashboardEvents();
 
-  // If score rows aren't in memory yet, load them
+  // If score rows aren't in memory yet, load them; otherwise ensure cloud version was checked this session
   if (!allScoreRows || !allScoreRows.length) {
     await loadStudentScores();
+  } else if (!_adminLastCheckedCloudVersion && typeof syncAdminScoresWithCloudIfStale === "function") {
+    syncAdminScoresWithCloudIfStale();
   }
   if (!_studentDirectoryLoaded && typeof loadStudentDirectoryFromCloud === "function") {
     await loadStudentDirectoryFromCloud();
@@ -1450,7 +1473,9 @@ window.openStudentResitSlip = function (studentId) {
 };
 
 function exportMissingStudentsCsv() {
-  if (!dashMissingStudents || !dashMissingStudents.length) {
+  const missingList = getActionCenterFilteredStudents(dashMissingStudents || [], false, "missing");
+  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
+  if (!missingList.length) {
     showToast({
       type: "info",
       title: "No Missing Candidates",
@@ -1463,14 +1488,17 @@ function exportMissingStudentsCsv() {
   const headers = ["#", "Student Full Name", "Registration Number", "Class", "Arm", "Missing / Unwritten Subject(s)", "Status"];
   const rows = [headers.map(h => `"${h}"`).join(",")];
 
-  dashMissingStudents.forEach((s, idx) => {
+  missingList.forEach((s, idx) => {
+    const subsToExport = activeSubFilter
+      ? (s.missingSubjects || []).filter(sub => String(sub || "").trim().toUpperCase() === activeSubFilter)
+      : (s.missingSubjects || []);
     rows.push([
       idx + 1,
       s.name || "",
       s.reg || "",
       s.class || "",
       s.arm || "",
-      (s.missingSubjects || []).join("; "),
+      subsToExport.join("; "),
       "Not Sat / Missing"
     ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(","));
   });
@@ -1484,17 +1512,19 @@ function exportMissingStudentsCsv() {
 }
 
 function exportRewriteRosterCsv() {
-  if (!dashRewriteStudents || !dashRewriteStudents.length) {
+  const rewriteExportList = getActionCenterFilteredStudents(dashRewriteStudents || [], false, "rewrite");
+  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
+  if (!rewriteExportList.length) {
     showToast({
       type: "warning",
       title: "No Rewrite Students",
-      message: "No students currently require rewrite under the selected cutoff (≤" + dashRewriteCutoffPct + "%)."
+      message: "No students currently require rewrite under the selected filter and cutoff (≤" + dashRewriteCutoffPct + "%)."
     });
     return;
   }
 
   const dashExportTerm = $("dashFilterTerm") ? $("dashFilterTerm").value : "";
-  const activeTerm = dashExportTerm || (dashRewriteStudents[0] && dashRewriteStudents[0].term) || adminCurrentTerm || "Current Academic Term";
+  const activeTerm = dashExportTerm || (rewriteExportList[0] && rewriteExportList[0].term) || adminCurrentTerm || "Current Academic Term";
   const conv = getConversionForTerm(activeTerm);
   const scalingDesc = conv ? `Scaled /${conv.targetMax} from /${conv.originalMax} (Multiplier: ×${(conv.targetMax / conv.originalMax).toFixed(2).replace(/\.00$/, "")})` : "Raw Scores (No scaling configured)";
   const now = new Date();
@@ -1502,16 +1532,20 @@ function exportRewriteRosterCsv() {
   const dateFile = now.toISOString().slice(0, 10);
   const termSlug = activeTerm.replace(/[^a-zA-Z0-9]/g, "_");
 
+  const getScopedRewrites = (s) => activeSubFilter
+    ? (s.rewriteSubjects || []).filter(sc => String(sc && sc.subject || "").trim().toUpperCase() === activeSubFilter)
+    : (s.rewriteSubjects || []);
+
   let totalPapers = 0;
-  dashRewriteStudents.forEach(s => {
-    totalPapers += (s.rewriteSubjects || []).length;
+  rewriteExportList.forEach(s => {
+    totalPapers += getScopedRewrites(s).length;
   });
 
   const rowsPdf = [];
 
-  dashRewriteStudents.forEach((s, idx) => {
+  rewriteExportList.forEach((s, idx) => {
     const sn = idx + 1;
-    const rewriteList = s.rewriteSubjects || [];
+    const rewriteList = getScopedRewrites(s);
     const paperCount = rewriteList.length;
     const paperCountLabel = `${paperCount} Paper${paperCount === 1 ? '' : 's'}`;
 
@@ -1887,7 +1921,7 @@ function exportRewriteRosterCsv() {
       </div>
       <div class="meta-item">
         <span class="meta-k">Identified Students</span>
-        <span class="meta-v">${dashRewriteStudents.length} Students Flagged</span>
+        <span class="meta-v">${rewriteExportList.length} Students Flagged</span>
       </div>
       <div class="meta-item">
         <span class="meta-k">Total Resit Papers</span>
@@ -1967,14 +2001,85 @@ function exportRewriteRosterCsv() {
   showToast({
     type: "success",
     title: "PDF Report Opened",
-    message: `Generated official PDF report with ${dashRewriteStudents.length} students. Choose 'Save as PDF' to save.`
+    message: `Generated official PDF report with ${rewriteExportList.length} students. Choose 'Save as PDF' to save.`
+  });
+}
+
+function getActionCenterStudentSubjectNames(s, tabMode) {
+  if (!s) return [];
+  if (tabMode === "missing") return (s.missingSubjects || []).map(sub => String(sub || "").trim()).filter(Boolean);
+  if (tabMode === "rewrite") return (s.rewriteSubjects || []).map(sc => String(sc && sc.subject || "").trim()).filter(Boolean);
+  if (tabMode === "fail") return (s.failedSubjects || []).map(sc => String(sc && sc.subject || "").trim()).filter(Boolean);
+  return (s.scores || []).map(sc => String(sc && sc.subject || "").trim()).filter(Boolean);
+}
+
+function syncActionCenterFilterOptions(rawList, tabMode) {
+  const clsSel = $("dashActionClassFilter");
+  const armSel = $("dashActionArmFilter");
+  const subSel = $("dashActionSubjectFilter");
+  if (!clsSel && !armSel && !subSel) return;
+
+  const list = Array.isArray(rawList) ? rawList : [];
+  if (clsSel) {
+    const prevCls = clsSel.value || "";
+    const classes = [...new Set(list.map(s => String(s.class || "").trim()).filter(Boolean))].sort();
+    clsSel.innerHTML = `<option value="">All Classes</option>` +
+      classes.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    clsSel.value = classes.includes(prevCls) ? prevCls : "";
+  }
+
+  const activeCls = (clsSel ? clsSel.value : "").trim().toUpperCase();
+  const scopedByCls = activeCls
+    ? list.filter(s => String(s.class || "").trim().toUpperCase() === activeCls)
+    : list;
+
+  if (armSel) {
+    const prevArm = armSel.value || "";
+    const arms = [...new Set(scopedByCls.map(s => String(s.arm || "").trim()).filter(Boolean))].sort();
+    armSel.innerHTML = `<option value="">All Arms</option>` +
+      arms.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("");
+    armSel.value = arms.includes(prevArm) ? prevArm : "";
+  }
+
+  if (subSel) {
+    const activeArm = (armSel ? armSel.value : "").trim().toUpperCase();
+    const prevSub = subSel.value || "";
+    const scopedForSub = activeArm
+      ? scopedByCls.filter(s => String(s.arm || "").trim().toUpperCase() === activeArm)
+      : scopedByCls;
+    const subjects = [...new Set(scopedForSub.flatMap(s => getActionCenterStudentSubjectNames(s, tabMode)))].sort();
+    subSel.innerHTML = `<option value="">All Subjects</option>` +
+      subjects.map(sub => `<option value="${esc(sub)}">${esc(sub)}</option>`).join("");
+    subSel.value = subjects.includes(prevSub) ? prevSub : "";
+  }
+}
+
+function getActionCenterFilteredStudents(rawList, includeQuery = true, tabMode = null) {
+  const list = Array.isArray(rawList) ? rawList : [];
+  const mode = tabMode || (typeof dashActiveTabStudentView !== "undefined" ? dashActiveTabStudentView : "rewrite");
+  const clsFilter = ($("dashActionClassFilter") ? $("dashActionClassFilter").value : "").trim().toUpperCase();
+  const armFilter = ($("dashActionArmFilter") ? $("dashActionArmFilter").value : "").trim().toUpperCase();
+  const subFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
+  const query = includeQuery ? ($("dashStudentSearchInput") ? $("dashStudentSearchInput").value : "").trim().toLowerCase() : "";
+
+  return list.filter(s => {
+    if (clsFilter && String(s.class || "").trim().toUpperCase() !== clsFilter) return false;
+    if (armFilter && String(s.arm || "").trim().toUpperCase() !== armFilter) return false;
+    if (subFilter) {
+      const subs = getActionCenterStudentSubjectNames(s, mode).map(x => x.toUpperCase());
+      if (!subs.includes(subFilter)) return false;
+    }
+    if (!query) return true;
+    return (s.name || "").toLowerCase().includes(query) ||
+      (s.reg || "").toLowerCase().includes(query) ||
+      (s.class || "").toLowerCase().includes(query) ||
+      (s.arm || "").toLowerCase().includes(query);
   });
 }
 
 function renderDashboardStudentActionCenter() {
   const tbody = $("dashStudentsTableBody");
   const thead = $("dashStudentsTableHead");
-  const query = ($("dashStudentSearchInput") ? $("dashStudentSearchInput").value : "").trim().toLowerCase();
   if (!tbody) return;
 
   const isFailTab = (dashActiveTabStudentView === "fail");
@@ -2031,13 +2136,21 @@ function renderDashboardStudentActionCenter() {
   }
 
   const rawList = isMissingTab ? dashMissingStudents : (isRewriteTab ? dashRewriteStudents : (isFailTab ? dashAtRiskStudents : dashHonorRollStudents));
-  const filteredList = rawList.filter(s => {
-    if (!query) return true;
-    return (s.name || "").toLowerCase().includes(query) ||
-      (s.reg || "").toLowerCase().includes(query) ||
-      (s.class || "").toLowerCase().includes(query) ||
-      (s.arm || "").toLowerCase().includes(query);
-  });
+  syncActionCenterFilterOptions(rawList, dashActiveTabStudentView);
+  const filteredList = getActionCenterFilteredStudents(rawList, true, dashActiveTabStudentView);
+  const hasNarrowFilter = Boolean(
+    ($("dashActionClassFilter") && $("dashActionClassFilter").value) ||
+    ($("dashActionArmFilter") && $("dashActionArmFilter").value) ||
+    ($("dashActionSubjectFilter") && $("dashActionSubjectFilter").value) ||
+    ($("dashStudentSearchInput") && $("dashStudentSearchInput").value.trim())
+  );
+  const displayCap = hasNarrowFilter ? 200 : 60;
+  const shownCount = Math.min(filteredList.length, displayCap);
+  if ($("dashActionMatchCount")) {
+    $("dashActionMatchCount").textContent = filteredList.length === rawList.length
+      ? (filteredList.length > shownCount ? `Showing ${shownCount} of ${rawList.length}` : `${rawList.length} students`)
+      : `${filteredList.length} matching (of ${rawList.length})`;
+  }
 
   if (!filteredList.length) {
     const emptyMsg = isMissingTab ?
@@ -2051,13 +2164,17 @@ function renderDashboardStudentActionCenter() {
     return;
   }
 
+  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
   const rowsHtml = [];
-  filteredList.slice(0, 60).forEach((s, idx) => {
+  filteredList.slice(0, displayCap).forEach((s, idx) => {
     const dashCenterTerm = $("dashFilterTerm") ? $("dashFilterTerm").value : "";
     const studentEffTerm = s.term || dashCenterTerm || adminCurrentTerm;
 
     if (isMissingTab) {
-      const missingBadges = (s.missingSubjects || []).map(sub => `
+      const scopedMissingSubs = activeSubFilter
+        ? (s.missingSubjects || []).filter(sub => String(sub || "").trim().toUpperCase() === activeSubFilter)
+        : (s.missingSubjects || []);
+      const missingBadges = scopedMissingSubs.map(sub => `
         <span style="display:inline-flex; align-items:center; gap:5px; margin:2px 4px 2px 0; padding:4px 9px; border-radius:4px; background:rgba(234,179,8,0.15); color:#d97706; font-size:11px; font-weight:700; border:1px solid rgba(234,179,8,0.35);">
           <span>${esc(sub)}</span>
         </span>
@@ -2082,7 +2199,10 @@ function renderDashboardStudentActionCenter() {
     }
 
     if (isRewriteTab) {
-      const rewriteBadges = s.rewriteSubjects.map(rSub => {
+      const scopedRewriteSubs = activeSubFilter
+        ? (s.rewriteSubjects || []).filter(rSub => String(rSub && rSub.subject || "").trim().toUpperCase() === activeSubFilter)
+        : (s.rewriteSubjects || []);
+      const rewriteBadges = scopedRewriteSubs.map(rSub => {
         const maxMark = rSub.maxMark || getAdminSubjectMaxMark(rSub, studentEffTerm) || 20;
         const curScore = (rSub.scaledScore !== undefined && !isNaN(rSub.scaledScore))
           ? rSub.scaledScore
@@ -2117,7 +2237,10 @@ function renderDashboardStudentActionCenter() {
         </tr>
       `);
     } else if (isFailTab) {
-      const failBadges = s.failedSubjects.map(f => {
+      const scopedFailedSubs = activeSubFilter
+        ? (s.failedSubjects || []).filter(f => String(f && f.subject || "").trim().toUpperCase() === activeSubFilter)
+        : (s.failedSubjects || []);
+      const failBadges = scopedFailedSubs.map(f => {
         const maxMark = f.maxMark || getAdminSubjectMaxMark(f, studentEffTerm) || 20;
         const curScore = (f.scaledScore !== undefined && !isNaN(f.scaledScore))
           ? f.scaledScore
@@ -5227,16 +5350,42 @@ function loadCbtSubjectsStorage() {
 
 function saveCbtSubjectsStorage() {
   try {
-    const payload = JSON.stringify({
+    const dataObj = {
       custom: cbtCustomSubjectsMap,
       deleted: cbtDeletedDefaults,
       updatedAt: new Date().toISOString()
-    });
+    };
+    const payload = JSON.stringify(dataObj);
     localStorage.setItem(CBT_CUSTOM_SUBJECTS_KEY, payload);
-
-    // Custom subjects saved in local storage
+    if (window.dbClient && typeof window.dbClient.setMeta === "function") {
+      window.dbClient.setMeta("cbt_custom_subjects", dataObj).catch(e => {
+        console.warn("Cloud save note for cbt_custom_subjects:", e);
+      });
+    }
   } catch (e) {
     console.warn("Storage save error for custom subjects:", e);
+  }
+}
+
+let _cbtSubjectsCloudSynced = false;
+async function syncCbtSubjectsWithCloud() {
+  try {
+    if (!window.dbClient || typeof window.dbClient.getMeta !== "function") return;
+    const cloud = await window.dbClient.getMeta("cbt_custom_subjects");
+    if (cloud && typeof cloud === "object" && (cloud.custom || cloud.deleted)) {
+      localStorage.setItem(CBT_CUSTOM_SUBJECTS_KEY, JSON.stringify({
+        custom: cloud.custom || {},
+        deleted: Array.isArray(cloud.deleted) ? cloud.deleted : [],
+        updatedAt: cloud.updatedAt || new Date().toISOString()
+      }));
+      _cbtSubjectsCloudSynced = true;
+      refreshCbtSubjectsCatalog();
+    } else if (!_cbtSubjectsCloudSynced && (Object.keys(cbtCustomSubjectsMap).length > 0 || cbtDeletedDefaults.length > 0)) {
+      _cbtSubjectsCloudSynced = true;
+      saveCbtSubjectsStorage();
+    }
+  } catch (e) {
+    console.warn("Could not sync cbt_custom_subjects from cloud:", e);
   }
 }
 
@@ -7509,6 +7658,15 @@ function isLocalCacheStaleComparedToMeta(candidate, meta) {
       }
     }
   } catch (e) { }
+  // Always check cloud version behind instant cache hydration so updates show without clicking Refresh
+  try {
+    if (typeof syncAdminScoresWithCloudIfStale === "function") {
+      const appEl = typeof $ === "function" ? $("viewApp") : null;
+      if (!appEl || appEl.style.display !== "none") {
+        syncAdminScoresWithCloudIfStale();
+      }
+    }
+  } catch (e) { }
 })();
 
 function getScoreRetakeInfo(dateStr) {
@@ -7717,6 +7875,69 @@ function updateAdminFreshness(timeStr, isOffline = false) {
   }
 }
 
+let _adminLastCheckedCloudVersion = null;
+let _adminSyncInFlight = null;
+
+async function syncAdminScoresWithCloudIfStale() {
+  if (!window.dbClient || typeof window.dbClient.getVersion !== "function") return false;
+  if (_adminSyncInFlight) return _adminSyncInFlight;
+
+  _adminSyncInFlight = (async () => {
+    try {
+      const cloudVersion = await window.dbClient.getVersion();
+      const meta = getScoresCacheMeta();
+      const cached = _memoryCachedScores || getCachedScores();
+      const localVersion = (cached && cached.version) || (meta && meta.version) || _adminLastCheckedCloudVersion || "";
+
+      if (cloudVersion && localVersion && cloudVersion === localVersion && allScoreRows.length > 0) {
+        _adminLastCheckedCloudVersion = cloudVersion;
+        return false;
+      }
+      if (!cloudVersion && allScoreRows.length > 0) {
+        const pushBtn = $("scoresPushCloudBtn");
+        if (pushBtn) { pushBtn.style.display = ""; pushBtn.disabled = false; pushBtn.innerHTML = "&#8679; Push to Cloud"; }
+        _autoSeedSupabaseFromCache(allScoreRows);
+        return false;
+      }
+
+      const freshRows = await window.dbClient.getScores();
+      if (freshRows && freshRows.length > 0) {
+        allScoreRows = deduplicateScoreRows(freshRows);
+        const now = new Date();
+        const timeStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+        const syncedVer = cloudVersion || now.toISOString();
+        _adminLastCheckedCloudVersion = syncedVer;
+        setCachedScores(allScoreRows, syncedVer, timeStr);
+        updateAdminFreshness(timeStr, false);
+        buildAdminTermTabs();
+        if (typeof applyScoreFilters === "function") applyScoreFilters();
+        if ($("paneDashboard") && $("paneDashboard").style.display !== "none" && typeof renderExecutiveDashboard === "function") {
+          renderExecutiveDashboard();
+        }
+        const pushBtn = $("scoresPushCloudBtn");
+        if (pushBtn) pushBtn.style.display = "none";
+        return true;
+      }
+    } catch (e) {
+      console.warn("Background version check:", e);
+    } finally {
+      _adminSyncInFlight = null;
+    }
+    return false;
+  })();
+
+  return _adminSyncInFlight;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("focus", () => {
+    const appEl = typeof $ === "function" ? $("viewApp") : null;
+    if (appEl && appEl.style.display !== "none") {
+      syncAdminScoresWithCloudIfStale();
+    }
+  });
+}
+
 async function loadStudentScores(force = false) {
   let cached = getCachedScores();
   if (!cached) {
@@ -7727,9 +7948,10 @@ async function loadStudentScores(force = false) {
     }
   }
 
-  // If in-memory records are already loaded and not forcing, just re-apply filters
+  // If in-memory records are already loaded and not forcing, display immediately AND verify cloud version
   if (!force && allScoreRows.length) {
     applyScoreFilters();
+    syncAdminScoresWithCloudIfStale();
     return;
   }
 
@@ -7739,35 +7961,9 @@ async function loadStudentScores(force = false) {
     updateAdminFreshness(cached.lastUpdatedText || "Saved device copy", false);
     buildAdminTermTabs();
 
-    // If not forced, do a background version check — if cache matches cloud, we're done
+    // Check cloud version silently in background so remote DB updates show without clicking Refresh
     if (!force) {
-      (async () => {
-        try {
-          if (!window.dbClient || !window.dbClient.getVersion) return;
-          const cloudVersion = await window.dbClient.getVersion();
-          // Cache is up to date — nothing more to do
-          if (cloudVersion && cached.version && cached.version === cloudVersion) return;
-          // Version mismatch or new data — fetch silently in background
-          const freshRows = await window.dbClient.getScores();
-          if (freshRows && freshRows.length > 0) {
-            allScoreRows = deduplicateScoreRows(freshRows);
-            const now = new Date();
-            const timeStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-            setCachedScores(allScoreRows, cloudVersion || now.toISOString(), timeStr);
-            updateAdminFreshness(timeStr, false);
-            buildAdminTermTabs();
-            const pushBtn = $("scoresPushCloudBtn");
-            if (pushBtn) pushBtn.style.display = "none";
-          } else if (!cloudVersion) {
-            // Supabase empty — show push button
-            const pushBtn = $("scoresPushCloudBtn");
-            if (pushBtn) { pushBtn.style.display = ""; pushBtn.disabled = false; pushBtn.innerHTML = "&#8679; Push to Cloud"; }
-            _autoSeedSupabaseFromCache(allScoreRows);
-          }
-        } catch (e) {
-          console.warn("Background version check:", e);
-        }
-      })();
+      syncAdminScoresWithCloudIfStale();
       return; // Return immediately — scores already on screen!
     }
   }

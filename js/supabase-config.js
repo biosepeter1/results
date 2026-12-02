@@ -23,6 +23,25 @@ function getSupabase() {
 }
 
 // ── CBT Submissions Mappers ──
+function extractSelectedArmIds(s) {
+  const src = (s && Array.isArray(s.selectedArms) && s.selectedArms.length > 0)
+    ? s.selectedArms
+    : ((s && Array.isArray(s.arm) && s.arm.length > 0) ? s.arm : []);
+  return src.map(a => (a && typeof a === "object" && a.$oid) ? String(a.$oid) : String(a || "").trim()).filter(Boolean);
+}
+
+function applyCbtSubmissionArmOverride(mapped, armEntry) {
+  if (!mapped || !armEntry) return mapped;
+  if (Array.isArray(armEntry.selectedArms) && armEntry.selectedArms.length > 0) {
+    mapped.selectedArms = armEntry.selectedArms.map(String);
+    mapped.arm = mapped.selectedArms.map(a => ({ "$oid": a }));
+  }
+  if (armEntry.marksPerQuestion !== undefined && armEntry.marksPerQuestion !== null && !isNaN(Number(armEntry.marksPerQuestion))) {
+    mapped.marksPerQuestion = Number(armEntry.marksPerQuestion);
+  }
+  return mapped;
+}
+
 function mapSubToSupabase(s) {
   const docId = s.docId || s.id || s.examId || (typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   return {
@@ -52,6 +71,10 @@ function mapSubToSupabase(s) {
 }
 
 function mapSubFromSupabase(row) {
+  const qs = Array.isArray(row.questions) ? row.questions : [];
+  const firstPoint = qs.length && qs[0] && qs[0].points !== undefined && qs[0].points !== null && !isNaN(Number(qs[0].points))
+    ? Number(qs[0].points)
+    : undefined;
   return {
     docId: row.doc_id || row.id,
     id: row.doc_id || row.id,
@@ -68,9 +91,10 @@ function mapSubFromSupabase(row) {
     sessionName: row.session_name,
     sessionId: row.session_id,
     duration: row.duration,
-    numberOfQuestions: row.number_of_questions != null ? Number(row.number_of_questions) : (Array.isArray(row.questions) ? row.questions.length : 0),
-    totalQuestions: row.number_of_questions != null ? Number(row.number_of_questions) : (Array.isArray(row.questions) ? row.questions.length : 0),
-    questions: Array.isArray(row.questions) ? row.questions : [],
+    marksPerQuestion: firstPoint,
+    numberOfQuestions: row.number_of_questions != null ? Number(row.number_of_questions) : qs.length,
+    totalQuestions: row.number_of_questions != null ? Number(row.number_of_questions) : qs.length,
+    questions: qs,
     launchDate: row.launch_date,
     examDate: row.launch_date,
     startTime: row.start_time,
@@ -134,9 +158,15 @@ const dbClient = {
       const cols = includeQuestions
         ? "*"
         : "id,doc_id,exam_id,title,teacher_name,teacher_user,subject_name,subject_id,class_name,class_id,term_name,term_id,session_name,session_id,duration,number_of_questions,launch_date,start_time,end_time,shuffle,status,created_at,updated_at";
-      const { data, error } = await sb.from("cbt_submissions").select(cols).order("created_at", { ascending: false });
-      if (error) throw error;
-      return Array.isArray(data) ? data.map(mapSubFromSupabase) : [];
+      const [subRes, armsMetaRes] = await Promise.all([
+        sb.from("cbt_submissions").select(cols).order("created_at", { ascending: false }),
+        sb.from("exam_meta").select("meta").eq("key", "cbt_submission_arms").maybeSingle().then(r => r, () => ({ data: null }))
+      ]);
+      if (subRes.error) throw subRes.error;
+      const armMap = (armsMetaRes && armsMetaRes.data && armsMetaRes.data.meta) ? armsMetaRes.data.meta : {};
+      return Array.isArray(subRes.data)
+        ? subRes.data.map(row => applyCbtSubmissionArmOverride(mapSubFromSupabase(row), armMap[row.doc_id || row.id]))
+        : [];
     } catch (err) {
       console.warn("Supabase getSubmissions error:", err);
       return [];
@@ -147,9 +177,14 @@ const dbClient = {
     const sb = getSupabase();
     if (!sb || !docId) return null;
     try {
-      const { data, error } = await sb.from("cbt_submissions").select("*").eq("doc_id", docId).maybeSingle();
-      if (error) throw error;
-      return data ? mapSubFromSupabase(data) : null;
+      const [subRes, armsMetaRes] = await Promise.all([
+        sb.from("cbt_submissions").select("*").eq("doc_id", docId).maybeSingle(),
+        sb.from("exam_meta").select("meta").eq("key", "cbt_submission_arms").maybeSingle().then(r => r, () => ({ data: null }))
+      ]);
+      if (subRes.error) throw subRes.error;
+      if (!subRes.data) return null;
+      const armMap = (armsMetaRes && armsMetaRes.data && armsMetaRes.data.meta) ? armsMetaRes.data.meta : {};
+      return applyCbtSubmissionArmOverride(mapSubFromSupabase(subRes.data), armMap[subRes.data.doc_id || docId]);
     } catch (err) {
       console.warn("Supabase getSubmission error:", err);
       return null;
@@ -160,9 +195,40 @@ const dbClient = {
     const sb = getSupabase();
     if (!sb) return false;
     try {
-      const payload = mapSubToSupabase({ ...subObj, docId });
+      const targetDocId = docId || (subObj && (subObj.docId || subObj.id || subObj.examId));
+      const payload = mapSubToSupabase({ ...subObj, docId: targetDocId });
       const { error } = await sb.from("cbt_submissions").upsert(payload, { onConflict: "doc_id" });
       if (error) throw error;
+
+      // Persist selected cohort arms and marksPerQuestion alongside the submission via exam_meta (safe across schema versions)
+      const selectedArms = extractSelectedArmIds(subObj);
+      const hasMarks = subObj && subObj.marksPerQuestion !== undefined && subObj.marksPerQuestion !== null && !isNaN(Number(subObj.marksPerQuestion));
+      if (targetDocId && (selectedArms.length > 0 || hasMarks || (subObj && Object.prototype.hasOwnProperty.call(subObj, "selectedArms")))) {
+        try {
+          const { data: currMeta } = await sb.from("exam_meta").select("meta").eq("key", "cbt_submission_arms").maybeSingle();
+          const armMap = (currMeta && currMeta.meta) ? { ...currMeta.meta } : {};
+          const nowIso = new Date().toISOString();
+          if (selectedArms.length > 0 || hasMarks) {
+            const prevEntry = armMap[targetDocId] || {};
+            armMap[targetDocId] = {
+              selectedArms: selectedArms.length > 0 ? selectedArms : (prevEntry.selectedArms || []),
+              marksPerQuestion: hasMarks ? Number(subObj.marksPerQuestion) : prevEntry.marksPerQuestion,
+              classId: subObj.classId || prevEntry.classId || null,
+              className: subObj.className || prevEntry.className || "",
+              updatedAt: nowIso
+            };
+          } else {
+            delete armMap[targetDocId];
+          }
+          await sb.from("exam_meta").upsert({
+            key: "cbt_submission_arms",
+            last_updated: nowIso,
+            meta: armMap
+          }, { onConflict: "key" });
+        } catch (armErr) {
+          console.warn("cbt_submission_arms save note:", armErr);
+        }
+      }
       return true;
     } catch (err) {
       console.error("Supabase saveSubmission error:", err);
@@ -176,6 +242,18 @@ const dbClient = {
     try {
       const { error } = await sb.from("cbt_submissions").delete().eq("doc_id", docId);
       if (error) throw error;
+      try {
+        const { data: currMeta } = await sb.from("exam_meta").select("meta").eq("key", "cbt_submission_arms").maybeSingle();
+        if (currMeta && currMeta.meta && currMeta.meta[docId]) {
+          const armMap = { ...currMeta.meta };
+          delete armMap[docId];
+          await sb.from("exam_meta").upsert({
+            key: "cbt_submission_arms",
+            last_updated: new Date().toISOString(),
+            meta: armMap
+          }, { onConflict: "key" });
+        }
+      } catch (_) { }
       return true;
     } catch (err) {
       console.error("Supabase deleteSubmission error:", err);
