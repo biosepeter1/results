@@ -152,7 +152,7 @@
       display: block !important;
     }
   </style>
-  <link rel="stylesheet" href="css/teacher.css?v=3.4">
+  <link rel="stylesheet" href="css/teacher.css?v=3.5">
 </head>
 
 <body>
@@ -977,50 +977,49 @@
       <!-- ══════════════════════════════════════════════════════════
          TEACHER SUBMITTED EXAM PREVIEW & EDIT MODAL
          ══════════════════════════════════════════════════════════ -->
-      <div class="modal-overlay" id="teacherExamPreviewModal">
-        <div class="modal-box modal-wide">
-          <div class="modal-head">
-            <div>
-              <h3 class="modal-title" id="teacherPreviewModalTitle">Exam Questions Preview &amp; Edit</h3>
-              <p style="font-size:12px;color:var(--text-muted);margin-top:2px" id="teacherPreviewModalMeta"></p>
+      <div class="modal-overlay cbt-preview-overlay" id="teacherExamPreviewModal">
+        <div class="modal-box modal-wide cbt-preview-modal-box">
+          <div class="modal-head cbt-preview-head">
+            <div class="cbt-preview-head-info">
+              <div class="cbt-preview-eyebrow">CBT Examination Paper &amp; Review</div>
+              <h3 class="modal-title cbt-preview-title" id="teacherPreviewModalTitle">Exam Questions Preview &amp; Edit</h3>
+              <p class="cbt-preview-meta" id="teacherPreviewModalMeta"></p>
             </div>
-            <button class="btn-close" id="teacherPreviewModalCloseBtn" type="button">&times; Close</button>
+            <button class="btn-close cbt-preview-close-btn" id="teacherPreviewModalCloseBtn" type="button" aria-label="Close Preview">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              <span>Close</span>
+            </button>
           </div>
 
-          <div id="teacherPreviewNotice"
-            style="display:none;padding:10px 14px;border-radius:6px;background:rgba(36,107,62,0.12);color:var(--status-good);font-size:13px;font-weight:600;margin-bottom:12px">
-          </div>
+          <div id="teacherPreviewNotice" class="cbt-preview-notice" style="display:none"></div>
 
           <!-- Pending Changes Batch Bar -->
-          <div id="teacherPreviewPendingBar"
-            style="display:none;align-items:center;justify-content:space-between;padding:10px 16px;border-radius:6px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#b45309;margin-bottom:12px;font-size:13px;font-weight:600;flex-wrap:wrap;gap:8px;">
-            <div style="display:flex;align-items:center;gap:6px;">
-              <span>⚠️</span>
+          <div id="teacherPreviewPendingBar" class="cbt-preview-pending-bar" style="display:none;">
+            <div class="cbt-preview-pending-left">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
               <span id="teacherPreviewPendingText">You have unsaved changes.</span>
             </div>
-            <div style="display:flex;gap:8px;">
-              <button type="button" class="btn btn-secondary btn-sm" id="teacherPreviewDiscardBtn"
-                style="font-size:12px;padding:4px 10px;">Discard</button>
-              <button type="button" class="btn btn-sm btn-primary" id="teacherPreviewSaveAllBtn"
-                style="font-size:12px;padding:4px 14px;font-weight:700;">💾 Save Changes</button>
+            <div class="cbt-preview-pending-actions">
+              <button type="button" class="btn btn-secondary btn-sm cbt-pending-btn" id="teacherPreviewDiscardBtn">Discard</button>
+              <button type="button" class="btn btn-sm btn-primary cbt-pending-save-btn" id="teacherPreviewSaveAllBtn">Save Changes</button>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <span style="font-size:13px;font-weight:600;color:var(--text)"
-              id="teacherPreviewCountDisplay">Questions</span>
-            <button type="button" class="btn btn-secondary btn-sm" id="teacherPreviewAddQuestionBtn">➕ Add
-              Question</button>
+          <div class="cbt-preview-toolbar">
+            <span class="cbt-preview-count-pill" id="teacherPreviewCountDisplay">Questions</span>
+            <button type="button" class="btn btn-secondary btn-sm cbt-add-q-btn" id="teacherPreviewAddQuestionBtn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>Add Question</span>
+            </button>
           </div>
 
-          <div class="q-preview-list" id="teacherPreviewQuestionsList"></div>
+          <div class="q-preview-list cbt-preview-list" id="teacherPreviewQuestionsList"></div>
 
-          <div class="modal-actions" style="justify-content:space-between;align-items:center;">
-            <div style="font-size:12px;color:var(--text-muted)" id="teacherPreviewModalFootnote"></div>
-            <div style="display:flex;gap:8px;">
-              <button class="btn btn-secondary" id="teacherPreviewModalCloseBottomBtn" type="button">Close</button>
-              <button class="btn btn-primary" id="teacherPreviewSaveBottomBtn" type="button"
-                style="display:none;font-weight:700;">💾 Save Changes</button>
+          <div class="modal-actions cbt-preview-footer">
+            <div class="cbt-preview-footnote" id="teacherPreviewModalFootnote"></div>
+            <div class="cbt-preview-download-group">
+              <button class="btn btn-secondary cbt-dl-btn" id="teacherPreviewModalCloseBottomBtn" type="button">Close</button>
+              <button class="btn btn-primary cbt-dl-btn cbt-dl-btn-primary" id="teacherPreviewSaveBottomBtn" type="button" style="display:none;">Save Changes</button>
             </div>
           </div>
         </div>
@@ -1237,7 +1236,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js?v=5.3"></script>
   <script src="js/cbt-catalog.js?v=5.4"></script>
-  <script src="js/teacher.js?v=6.6"></script>
+  <script src="js/teacher.js?v=6.7"></script>
 </body>
 
 </html>

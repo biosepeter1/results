@@ -6609,8 +6609,8 @@ function renderTeacherSubmittedPreviewQuestions() {
 
   if (questions.length === 0) {
     $("teacherPreviewQuestionsList").innerHTML = `
-      <div style="text-align:center;padding:32px;color:var(--text-muted);background:var(--surface-alt);border:1px dashed var(--border);border-radius:var(--radius)">
-        No questions in this exam yet. Click <strong>➕ Add Question</strong> above to create one.
+      <div class="cbt-empty-preview">
+        No questions in this exam yet. Click <strong>+ Add Question</strong> above to create one.
       </div>
     `;
     return;
@@ -6623,27 +6623,36 @@ function renderTeacherSubmittedPreviewQuestions() {
     if (teacherSubmittedEditingQIdx !== idx) {
       const cleanImg = getCleanImageSrc(q.image);
       const imgHtml = cleanImg ? `
-        <div style="margin:8px 0;text-align:center">
-          <div style="display:inline-block;background:#ffffff;border:1px solid var(--border);border-radius:6px;padding:6px;box-shadow:0 1px 3px rgba(0,0,0,0.06);text-align:center">
-            <img src="${cleanImg}" alt="Question ${idx + 1} diagram" style="max-height:160px;max-width:100%;object-fit:contain;border-radius:4px;display:block;margin:0 auto;cursor:zoom-in" data-zoom-img="${cleanImg}" title="Click diagram to expand">
-            <div style="font-size:10px;color:var(--text-muted);margin-top:4px;cursor:pointer" data-zoom-img="${cleanImg}">🔍 Click diagram to expand</div>
+        <div class="q-diagram-wrap">
+          <div class="q-diagram-frame" data-zoom-img="${cleanImg}" title="Click diagram to expand">
+            <img src="${cleanImg}" alt="Question ${idx + 1} diagram">
+            <div class="q-diagram-caption">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+              <span>Click diagram to expand</span>
+            </div>
           </div>
         </div>
       ` : '';
       return `
         <div class="q-card${q._isDraftEdited ? ' q-card-draft-edited' : ''}">
           <div class="q-card-head">
-            <div style="display:flex;align-items:center;gap:8px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="q-badge">Question ${idx + 1}</span>
-              ${q._isDraftEdited ? `<span class="badge-pill" style="font-size:10.5px;background:rgba(245,158,11,0.15);color:#d97706;border:1px solid rgba(245,158,11,0.3);padding:2px 7px;border-radius:10px;font-weight:700">✏️ Modified</span>` : ''}
+              ${q._isDraftEdited ? `<span class="q-modified-pill">Modified</span>` : ''}
             </div>
-            <div style="display:flex;align-items:center;gap:12px">
-              <span style="font-size:12px;color:var(--text-muted);font-weight:600">Pts: <strong style="color:var(--accent)">${adminMarks}</strong></span>
-              <button type="button" class="btn-text" data-teacher-edit-q="${idx}" style="font-size:12px;color:var(--accent);font-weight:600;cursor:pointer">✏️ Edit</button>
-              <button type="button" class="btn-text" data-teacher-del-q="${idx}" style="font-size:12px;color:var(--status-fail);font-weight:600;cursor:pointer">🗑️ Delete</button>
+            <div class="q-card-actions">
+              <span class="q-pts-pill">${adminMarks} pts</span>
+              <button type="button" class="q-act-btn q-act-edit" data-teacher-edit-q="${idx}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                <span>Edit</span>
+              </button>
+              <button type="button" class="q-act-btn q-act-del" data-teacher-del-q="${idx}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                <span>Delete</span>
+              </button>
             </div>
           </div>
-          <div style="font-weight:600;font-size:14px;color:var(--text);margin-bottom:8px;white-space:pre-wrap;line-height:1.6">${typeof formatCbtQuestionDisplayHtml === "function" ? formatCbtQuestionDisplayHtml(q) : (typeof formatCbtMathHtml === "function" ? formatCbtMathHtml(q.text || "") : esc(q.text || ""))}</div>
+          <div class="q-text">${typeof formatCbtQuestionDisplayHtml === "function" ? formatCbtQuestionDisplayHtml(q) : (typeof formatCbtMathHtml === "function" ? formatCbtMathHtml(q.text || "") : esc(q.text || ""))}</div>
           ${imgHtml}
           <div class="q-options-grid">
             ${opts.map((opt, oIdx) => {
@@ -6651,9 +6660,9 @@ function renderTeacherSubmittedPreviewQuestions() {
         const isCorrect = (q.correctAnswer && opt.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase()) || (q.correctLetter === letter);
         return `
                 <div class="q-option-item ${isCorrect ? 'correct' : ''}">
-                  <strong style="color:${isCorrect ? 'var(--status-good)' : 'var(--text-muted)'}">${letter}.</strong>
-                  <span>${typeof formatCbtMathHtml === "function" ? formatCbtMathHtml(opt) : esc(opt)}</span>
-                  ${isCorrect ? `<span style="margin-left:auto;font-size:11px;font-weight:700">✓ CORRECT</span>` : ''}
+                  <span class="q-opt-letter">${letter}</span>
+                  <span class="q-opt-body">${typeof formatCbtMathHtml === "function" ? formatCbtMathHtml(opt) : esc(opt)}</span>
+                  ${isCorrect ? `<span class="q-correct-pill"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg> Correct</span>` : ''}
                 </div>
               `;
       }).join("")}
@@ -6667,48 +6676,49 @@ function renderTeacherSubmittedPreviewQuestions() {
     return `
       <div class="q-card q-card-edit">
         <div class="q-card-head">
-          <span class="q-badge" style="background:var(--accent);color:#fff">Editing Question ${idx + 1}</span>
-          <div style="display:flex;align-items:center;gap:6px">
-            <span style="font-size:12px;color:var(--text-muted);font-weight:600">Points:</span>
-            <strong style="font-size:12px;color:var(--accent)">${adminMarks}</strong>
-            <span style="font-size:11px;color:var(--text-muted)">(Enforced by Admin)</span>
+          <span class="q-badge q-badge-editing">Editing Question ${idx + 1}</span>
+          <div class="q-edit-pts-wrap">
+            <span>Points:</span>
+            <strong>${adminMarks}</strong>
+            <span class="q-edit-pts-note">(Enforced by Admin)</span>
           </div>
         </div>
-        <div style="margin-bottom:10px">
-          <label style="font-size:12px;font-weight:600;color:var(--text);display:block;margin-bottom:4px">Question Text:</label>
-          <textarea class="cbt-form-input" id="teacherSubEditQText" style="width:100%;min-height:75px;font-size:13px;line-height:1.4">${esc(q.text || "")}</textarea>
+        <div class="q-edit-block">
+          <label class="q-edit-label" for="teacherSubEditQText">Question Text</label>
+          <textarea class="cbt-form-input q-edit-textarea" id="teacherSubEditQText">${esc(q.text || "")}</textarea>
         </div>
         
-        <div style="margin-bottom:12px">
-          <label style="font-size:12px;font-weight:600;color:var(--text);display:block;margin-bottom:4px">Diagram / Image:</label>
+        <div class="q-edit-block">
+          <label class="q-edit-label">Diagram / Image</label>
           ${currImg ? `
-            <div style="margin:8px 0;text-align:center">
-              <div style="display:inline-block;background:#ffffff;border:1px solid var(--border);border-radius:6px;padding:6px;box-shadow:0 1px 3px rgba(0,0,0,0.06);text-align:center">
-                <img src="${getCleanImageSrc(currImg)}" alt="Diagram" style="max-height:160px;max-width:100%;object-fit:contain;border-radius:4px;display:block;margin:0 auto">
-                <div style="margin-top:6px;display:flex;gap:12px;justify-content:center">
-                  <button type="button" class="btn-text" style="font-size:11px;color:var(--accent);font-weight:600" id="teacherSubChangeImgBtn">🔄 Change Diagram</button>
-                  <button type="button" class="btn-text" style="font-size:11px;color:var(--status-fail);font-weight:600" id="teacherSubRemoveImgBtn">🗑️ Remove Diagram</button>
+            <div class="q-diagram-wrap">
+              <div class="q-diagram-frame">
+                <img src="${getCleanImageSrc(currImg)}" alt="Diagram">
+                <div class="q-edit-img-actions">
+                  <button type="button" class="q-act-btn q-act-edit" id="teacherSubChangeImgBtn">Change Diagram</button>
+                  <button type="button" class="q-act-btn q-act-del" id="teacherSubRemoveImgBtn">Remove Diagram</button>
                 </div>
               </div>
             </div>
           ` : `
-            <button type="button" class="btn btn-secondary btn-sm" id="teacherSubAttachImgBtn" style="font-size:11px;padding:4px 10px;display:inline-flex;align-items:center;gap:6px">
-              🖼️ Attach Diagram / Image
+            <button type="button" class="btn btn-secondary btn-sm" id="teacherSubAttachImgBtn" style="font-size:12px;padding:6px 12px;display:inline-flex;align-items:center;gap:6px">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Attach Diagram / Image</span>
             </button>
           `}
         </div>
 
-        <div style="margin-bottom:10px">
-          <label style="font-size:12px;font-weight:600;color:var(--text);display:block;margin-bottom:6px">Options &amp; Correct Answer (Click "Mark as Correct" for the right answer):</label>
-          <div style="display:flex;flex-direction:column;gap:8px" id="teacherSubEditOptionsList">
+        <div class="q-edit-block">
+          <label class="q-edit-label">Options &amp; Correct Answer (Select the correct option)</label>
+          <div class="q-edit-options-list" id="teacherSubEditOptionsList">
             ${['A', 'B', 'C', 'D'].map((letter, oIdx) => {
       const optVal = opts[oIdx] !== undefined ? opts[oIdx] : "";
       const isCorrect = currentTeacherSubmittedCorrectLetter === letter;
       return `
-                <div style="display:flex;align-items:center;gap:8px">
-                  <strong style="width:20px;font-size:13px;color:var(--text)">${letter}.</strong>
-                  <input type="text" class="cbt-form-input teacher-sub-opt-input" data-letter="${letter}" data-opt-idx="${oIdx}" value="${esc(optVal)}" placeholder="Option ${letter}" style="flex:1;font-size:13px;padding:6px 10px">
-                  <button type="button" class="btn btn-sm ${isCorrect ? 'btn-good' : 'btn-secondary'} teacher-sub-set-correct-btn" data-letter="${letter}" style="font-size:11px;padding:4px 10px;white-space:nowrap">
+                <div class="q-edit-opt-row">
+                  <span class="q-opt-letter">${letter}</span>
+                  <input type="text" class="cbt-form-input teacher-sub-opt-input" data-letter="${letter}" data-opt-idx="${oIdx}" value="${esc(optVal)}" placeholder="Option ${letter}">
+                  <button type="button" class="btn btn-sm ${isCorrect ? 'btn-good' : 'btn-secondary'} teacher-sub-set-correct-btn" data-letter="${letter}">
                     ${isCorrect ? '✓ Correct Answer' : 'Mark as Correct'}
                   </button>
                 </div>
@@ -6717,9 +6727,9 @@ function renderTeacherSubmittedPreviewQuestions() {
           </div>
         </div>
 
-        <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px">
+        <div class="q-edit-footer">
           <button type="button" class="btn btn-secondary btn-sm" id="teacherSubCancelEditBtn">Cancel</button>
-          <button type="button" class="btn btn-sm btn-primary" id="teacherSubSaveQBtn" data-save-idx="${idx}">✓ Done</button>
+          <button type="button" class="btn btn-sm btn-primary" id="teacherSubSaveQBtn" data-save-idx="${idx}">Done</button>
         </div>
       </div>
     `;

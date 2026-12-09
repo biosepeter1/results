@@ -144,7 +144,7 @@
       display: block !important;
     }
   </style>
-  <link rel="stylesheet" href="css/admin.css?v=3.7">
+  <link rel="stylesheet" href="css/admin.css?v=3.8">
 </head>
 
 <body>
@@ -2305,34 +2305,43 @@
   <!-- ══════════════════════════════════════════════════════════
      CBT EXAM QUESTIONS PREVIEW MODAL
      ══════════════════════════════════════════════════════════ -->
-  <div class="modal-overlay" id="cbtPreviewModal">
-    <div class="modal-box modal-wide">
-      <div class="modal-head">
-        <div>
-          <h3 class="modal-title" id="cbtPreviewModalTitle">Exam Questions Preview</h3>
-          <p style="font-size:12px;color:var(--text-muted);margin-top:2px" id="cbtPreviewModalMeta"></p>
+  <div class="modal-overlay cbt-preview-overlay" id="cbtPreviewModal">
+    <div class="modal-box modal-wide cbt-preview-modal-box">
+      <div class="modal-head cbt-preview-head">
+        <div class="cbt-preview-head-info">
+          <div class="cbt-preview-eyebrow">CBT Examination Paper &amp; Review</div>
+          <h3 class="modal-title cbt-preview-title" id="cbtPreviewModalTitle">Exam Questions Preview</h3>
+          <p class="cbt-preview-meta" id="cbtPreviewModalMeta"></p>
         </div>
-        <button class="btn-close" id="cbtPreviewModalCloseBtn" type="button">&times; Close</button>
+        <button class="btn-close cbt-preview-close-btn" id="cbtPreviewModalCloseBtn" type="button" aria-label="Close Preview">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          <span>Close</span>
+        </button>
       </div>
 
       <!-- Exam Schedule, Gate & Assigned Arms (Admin Only) -->
-      <details id="cbtScheduleAccordion" class="cbt-schedule-accordion"
-        style="background:var(--surface-alt);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:12px;padding:8px 12px;flex-shrink:0">
-        <summary
-          style="font-size:12px;font-weight:700;color:var(--text);cursor:pointer;display:flex;align-items:center;justify-content:space-between;user-select:none">
-          <span style="display:inline-flex;align-items:center;gap:6px">⚙️ Exam Schedule &amp; Assigned Arms <span <span
-              style="display:inline-flex;align-items:center;gap:6px">⚙️ Exam Schedule, Class &amp; Assigned Arms <span
-                style="font-size:11px;color:var(--accent);font-weight:normal">(Admin Configuration)</span></span>
-            <span id="cbtScheduleSummaryPill"
-              style="font-size:11px;background:var(--surface);border:1px solid var(--border);padding:2px 8px;border-radius:12px;color:var(--text-muted);font-weight:600">29
-              Oct 2026 · 08:00 – 20:00 · 🔀 Shuffled</span>
+      <details id="cbtScheduleAccordion" class="cbt-schedule-accordion">
+        <summary class="cbt-schedule-summary">
+          <span class="cbt-schedule-summary-left">
+            <span class="cbt-schedule-icon" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+              </svg>
+            </span>
+            <span class="cbt-schedule-summary-title">Exam Schedule, Class &amp; Assigned Arms</span>
+            <span class="cbt-schedule-admin-tag">Admin Config</span>
+          </span>
+          <span class="cbt-schedule-summary-right">
+            <span id="cbtScheduleSummaryPill" class="cbt-schedule-summary-pill">29 Oct 2026 · 08:00 – 20:00 · Shuffled</span>
+            <span class="cbt-schedule-chevron" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </span>
+          </span>
         </summary>
-        <div
-          style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border-subtle);display:grid;grid-template-columns:repeat(auto-fit, minmax(130px, 1fr));gap:10px;align-items:end">
-          <div>
-            <label class="form-label" style="font-size:11px;color:var(--accent);font-weight:700">CLASS</label>
-            <select class="form-input" id="cbtPreviewClass"
-              style="padding:5px 8px;font-size:12px;font-weight:600;width:100%">
+        <div class="cbt-schedule-body">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-accent" for="cbtPreviewClass">Class</label>
+            <select class="form-input cbt-cfg-input" id="cbtPreviewClass">
               <option value="Year 7">Year 7</option>
               <option value="Year 8">Year 8</option>
               <option value="Year 9">Year 9</option>
@@ -2341,88 +2350,90 @@
               <option value="Year 12">Year 12</option>
             </select>
           </div>
-          <div>
-            <label class="form-label" style="font-size:11px;color:var(--status-good);font-weight:700">LAUNCH
-              DATE</label>
-            <input type="date" class="form-input" id="cbtPreviewLaunchDate" style="padding:5px 8px;font-size:12px">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-good" for="cbtPreviewLaunchDate">Launch Date</label>
+            <input type="date" class="form-input cbt-cfg-input" id="cbtPreviewLaunchDate">
           </div>
-          <div>
-            <label class="form-label" style="font-size:11px;color:var(--status-good);font-weight:700">GATE OPEN</label>
-            <input type="time" class="form-input" id="cbtPreviewGateOpen" value="08:00"
-              style="padding:5px 8px;font-size:12px">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-good" for="cbtPreviewGateOpen">Gate Open</label>
+            <input type="time" class="form-input cbt-cfg-input" id="cbtPreviewGateOpen" value="08:00">
           </div>
-          <div>
-            <label class="form-label" style="font-size:11px;color:var(--status-fail);font-weight:700">GATE CLOSE</label>
-            <input type="time" class="form-input" id="cbtPreviewGateClose" value="20:00"
-              style="padding:5px 8px;font-size:12px">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-fail" for="cbtPreviewGateClose">Gate Close</label>
+            <input type="time" class="form-input cbt-cfg-input" id="cbtPreviewGateClose" value="20:00">
           </div>
-          <div>
-            <label class="form-label" style="font-size:11px;color:#3b82f6;font-weight:700">DURATION (MINS)</label>
-            <input type="number" class="form-input" id="cbtPreviewDuration" min="5" max="300" step="5" value="40"
-              style="padding:5px 8px;font-size:12px;width:100%">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-info" for="cbtPreviewDuration">Duration (Mins)</label>
+            <input type="number" class="form-input cbt-cfg-input" id="cbtPreviewDuration" min="5" max="300" step="5" value="40">
           </div>
-          <div>
-            <label class="form-label" style="font-size:11px;color:var(--accent);font-weight:700">MARKS /
-              QUESTION</label>
-            <input type="number" class="form-input" id="cbtPreviewMarks" min="0.01" max="50" step="any" value="0.4"
-              style="padding:5px 8px;font-size:12px;width:100%">
+          <div class="cbt-schedule-field">
+            <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-accent" for="cbtPreviewMarks">Marks / Question</label>
+            <input type="number" class="form-input cbt-cfg-input" id="cbtPreviewMarks" min="0.01" max="50" step="any" value="0.4">
           </div>
-          <div style="display:flex;align-items:center;gap:6px;padding-bottom:4px">
-            <input type="checkbox" id="cbtPreviewShuffle" checked style="width:16px;height:16px;cursor:pointer">
-            <label for="cbtPreviewShuffle" style="font-size:12px;font-weight:600;cursor:pointer">Shuffle</label>
-          </div>
-          <div>
-            <button type="button" class="btn btn-sm" id="cbtPreviewSaveScheduleBtn"
-              style="width:100%;font-size:12px;min-height:30px">💾 Save Settings &amp; Arms</button>
+          <label class="cbt-shuffle-toggle" for="cbtPreviewShuffle">
+            <input type="checkbox" id="cbtPreviewShuffle" checked>
+            <span>Shuffle Questions</span>
+          </label>
+          <div class="cbt-schedule-save-wrap">
+            <button type="button" class="btn btn-sm cbt-save-schedule-btn" id="cbtPreviewSaveScheduleBtn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+              <span>Save Settings &amp; Arms</span>
+            </button>
           </div>
 
           <!-- Cohort Arms Manager (Admin Exclusive) -->
-          <div style="grid-column: 1 / -1; margin-top: 6px; padding-top: 10px; border-top: 1px dashed var(--border)">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-              <label class="form-label" style="font-size:11px;color:var(--accent);font-weight:700;margin-bottom:0">
-                ASSIGNED CLASS ARMS (COHORTS) · ADMIN EDITABLE
+          <div class="cbt-arms-panel">
+            <div class="cbt-arms-head">
+              <label class="form-label cbt-cfg-lbl cbt-cfg-lbl-accent" style="margin-bottom:0">
+                Assigned Class Arms (Cohorts) · Admin Editable
               </label>
-              <div style="display:flex;gap:6px">
-                <button type="button" id="cbtPreviewSelectAllArmsBtn" class="btn btn-secondary btn-sm"
-                  style="font-size:11px;padding:2px 8px">Select All</button>
-                <button type="button" id="cbtPreviewClearArmsBtn" class="btn btn-secondary btn-sm"
-                  style="font-size:11px;padding:2px 8px">Clear</button>
+              <div class="cbt-arms-actions">
+                <button type="button" id="cbtPreviewSelectAllArmsBtn" class="btn btn-secondary btn-sm cbt-micro-btn">Select All</button>
+                <button type="button" id="cbtPreviewClearArmsBtn" class="btn btn-secondary btn-sm cbt-micro-btn">Clear</button>
               </div>
             </div>
-            <div id="cbtPreviewArmsContainer"
-              style="display:flex;gap:8px;flex-wrap:wrap;background:var(--surface);padding:8px 12px;border:1px solid var(--border);border-radius:6px;min-height:38px;align-items:center">
+            <div id="cbtPreviewArmsContainer" class="cbt-arms-grid">
               <!-- Dynamically populated arm checkboxes -->
             </div>
-            <div style="font-size:11px;color:var(--text-muted);margin-top:4px">
-              ℹ️ Teachers automatically set exams for all arms. You (Admin) can toggle which arms can sit this exam.
+            <div class="cbt-arms-hint">
+              Teachers set exams for all arms by default. Toggle specific arms above to restrict exam access.
             </div>
           </div>
         </div>
       </details>
 
-      <div id="cbtPreviewNotice"
-        style="display:none;padding:10px 14px;border-radius:6px;background:rgba(36,107,62,0.12);color:var(--status-good);font-size:13px;font-weight:600;margin-bottom:12px">
-      </div>
+      <div id="cbtPreviewNotice" class="cbt-preview-notice" style="display:none"></div>
 
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <span style="font-size:13px;font-weight:600;color:var(--text)" id="cbtPreviewCountDisplay">Questions</span>
-        <button type="button" class="btn btn-secondary btn-sm" id="cbtPreviewAddQuestionBtn">➕ Add Question</button>
+      <div class="cbt-preview-toolbar">
+        <div class="cbt-preview-count-wrap">
+          <span class="cbt-preview-count-pill" id="cbtPreviewCountDisplay">Questions</span>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm cbt-add-q-btn" id="cbtPreviewAddQuestionBtn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span>Add Question</span>
+        </button>
       </div>
 
       <!-- Data-quality warning: shown when questions have no answer or prefixed options -->
-      <div id="cbtPreviewQualityWarn"
-        style="display:none;align-items:flex-start;gap:8px;background:#3b1a00;border:1px solid #c0680a;border-radius:6px;padding:10px 14px;margin-bottom:10px;font-size:12.5px;color:#ffb347;line-height:1.5">
-      </div>
+      <div id="cbtPreviewQualityWarn" class="cbt-preview-quality-warn" style="display:none"></div>
 
-      <div class="q-preview-list" id="cbtPreviewModalQuestionsList"></div>
+      <div class="q-preview-list cbt-preview-list" id="cbtPreviewModalQuestionsList"></div>
 
-      <div class="modal-actions" style="justify-content:space-between">
-        <div style="font-size:12px;color:var(--text-muted)" id="cbtPreviewModalFootnote"></div>
-        <div style="display:flex;gap:8px">
-          <button class="btn btn-secondary" id="cbtModalDownloadExamsBtn" type="button">Download exams.json</button>
-          <button class="btn btn-secondary" id="cbtModalDownloadQuestionsBtn" type="button">Download
-            questions.json</button>
-          <button class="btn" id="cbtModalDownloadBothBtn" type="button">Download Both</button>
+      <div class="modal-actions cbt-preview-footer">
+        <div class="cbt-preview-footnote" id="cbtPreviewModalFootnote"></div>
+        <div class="cbt-preview-download-group">
+          <button class="btn btn-secondary cbt-dl-btn" id="cbtModalDownloadExamsBtn" type="button">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>exams.json</span>
+          </button>
+          <button class="btn btn-secondary cbt-dl-btn" id="cbtModalDownloadQuestionsBtn" type="button">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>questions.json</span>
+          </button>
+          <button class="btn cbt-dl-btn cbt-dl-btn-primary" id="cbtModalDownloadBothBtn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span>Download Both</span>
+          </button>
         </div>
       </div>
     </div>
@@ -2695,7 +2706,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-config.js?v=5.3"></script>
   <script src="js/cbt-catalog.js?v=5.4"></script>
-  <script src="js/admin.js?v=7.9"></script>
+  <script src="js/admin.js?v=8.0"></script>
 </body>
 
 </html>
