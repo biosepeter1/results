@@ -403,66 +403,73 @@ async function syncTeacherScoreConversion(triggerRender = false) {
   }
 }
 
-// Auto-sync scaling & real-time scores from admin in background and on window focus
+// Auto-sync scaling & real-time scores from admin in background and on window/mobile lifecycle
 let teacherLastSyncedVersion = null;
+let _teacherScoreSyncInFlight = null;
 
 async function checkForTeacherScoreUpdates(silent = true) {
   if (!teacher || !window.dbClient || typeof window.dbClient.getVersion !== "function") return;
-  try {
-    const cloudVer = await window.dbClient.getVersion();
-    if (!cloudVer) return;
+  if (_teacherScoreSyncInFlight) return _teacherScoreSyncInFlight;
+  _teacherScoreSyncInFlight = (async () => {
+    try {
+      const cloudVer = await window.dbClient.getVersion();
+      if (!cloudVer) return;
 
-    const clean = (teacher.username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
-    const cached = getTeacherCache(clean);
-    const meta = getTeacherCacheMeta(clean);
-    const currentVer = cached?.version || meta?.version || teacherLastSyncedVersion;
+      const clean = (teacher.username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
+      const cached = getTeacherCache(clean);
+      const meta = getTeacherCacheMeta(clean);
+      const currentVer = cached?.version || meta?.version || teacherLastSyncedVersion;
 
-    if (!currentVer || cloudVer !== currentVer || allRows.length === 0) {
-      console.log("New examination records detected in Supabase cloud. Syncing teacher portal...");
-      await loadData();
-      buildTermTabs();
-      buildFilters();
-      render();
-      teacherLastSyncedVersion = cloudVer;
-      if (!silent) {
-        showToast({
-          type: "info",
-          title: "Scores Synchronized",
-          message: "New examination scores have been updated on your dashboard."
-        });
+      if (!currentVer || cloudVer !== currentVer || allRows.length === 0) {
+        console.log("New examination records detected in Supabase cloud. Syncing teacher portal...");
+        const prevTerms = new Set(scopedRows().map(r => r.term).filter(Boolean));
+        await loadData({ force: true, knownCloudVersion: cloudVer });
+        const nextTerms = [...new Set(scopedRows().map(r => r.term).filter(Boolean))].sort();
+        if (!teacherManuallySelectedTerm) {
+          const addedTerm = nextTerms.find(t => !prevTerms.has(t));
+          if (addedTerm) currentTerm = addedTerm;
+        }
+        buildTermTabs();
+        buildFilters();
+        render();
+        teacherLastSyncedVersion = cloudVer;
+        if (!silent) {
+          showToast({
+            type: "info",
+            title: "Scores Synchronized",
+            message: "New examination scores have been updated on your dashboard."
+          });
+        }
       }
+    } catch (e) {
+      console.warn("checkForTeacherScoreUpdates error:", e);
+    } finally {
+      _teacherScoreSyncInFlight = null;
     }
-  } catch (e) {
-    console.warn("checkForTeacherScoreUpdates error:", e);
-  }
+  })();
+  return _teacherScoreSyncInFlight;
 }
 
-window.addEventListener("focus", () => {
+function triggerTeacherCloudSyncIfVisible() {
   const appEl = $("app");
-  if (appEl && appEl.style.display !== "none") {
+  if (appEl && appEl.style.display !== "none" && (!document.visibilityState || document.visibilityState === "visible")) {
     syncTeacherScoreConversion(true);
     if (typeof loadActiveCbtTerm === "function") loadActiveCbtTerm();
     if (teacher) checkForTeacherScoreUpdates(true);
   }
-});
+}
+
+window.addEventListener("focus", triggerTeacherCloudSyncIfVisible);
+window.addEventListener("pageshow", triggerTeacherCloudSyncIfVisible);
+window.addEventListener("online", triggerTeacherCloudSyncIfVisible);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
-    const appEl = $("app");
-    if (appEl && appEl.style.display !== "none" && teacher) {
-      if (typeof loadActiveCbtTerm === "function") loadActiveCbtTerm();
-      checkForTeacherScoreUpdates(true);
-    }
+    triggerTeacherCloudSyncIfVisible();
   }
 });
 
-setInterval(() => {
-  const appEl = $("app");
-  if (appEl && appEl.style.display !== "none") {
-    syncTeacherScoreConversion(true);
-    if (teacher) checkForTeacherScoreUpdates(true);
-  }
-}, 12000);
+setInterval(triggerTeacherCloudSyncIfVisible, 12000);
 
 let teacherParsedQuestions = [];
 let teacherSubmissions = [];
@@ -768,29 +775,32 @@ function showTeacherFreshness(timeStr, isOffline = false) {
   }
 }
 
-async function loadData() {
+async function loadData(opts = {}) {
+  const forceRefresh = Boolean(opts && opts.force);
+  const knownCloudVersion = (opts && opts.knownCloudVersion) ? opts.knownCloudVersion : null;
   await syncTeacherScoreConversion();
-  allRows = [];
   const clean = (teacher.username || "").toLowerCase().replace(/[^a-z0-9]/g, '');
   const cached = await getTeacherCacheAsync(clean);
   const hasSubjectRestriction = teacher.subjects && teacher.subjects.length > 0;
   const hasClassRestriction = teacher.classes && teacher.classes.length > 0;
 
-  // 1. Read the tiny version document from Supabase
-  let cloudVersion = null;
-  let isCloudAvailable = false;
-  try {
-    if (window.dbClient && window.dbClient.getVersion) {
-      cloudVersion = await window.dbClient.getVersion();
-      isCloudAvailable = true;
+  // 1. Read the tiny version document from Supabase (reuse knownCloudVersion when provided)
+  let cloudVersion = knownCloudVersion;
+  let isCloudAvailable = Boolean(knownCloudVersion);
+  if (!cloudVersion) {
+    try {
+      if (window.dbClient && window.dbClient.getVersion) {
+        cloudVersion = await window.dbClient.getVersion();
+        isCloudAvailable = true;
+      }
+    } catch (e) {
+      console.warn("Version check failed:", e);
+      isCloudAvailable = false;
     }
-  } catch (e) {
-    console.warn("Version check failed:", e);
-    isCloudAvailable = false;
   }
 
-  // 2. If cached data matches cloud version, USE IT DIRECTLY!
-  if (isCloudAvailable && cloudVersion && cached && cached.version && cached.version === cloudVersion && Array.isArray(cached.rows) && cached.rows.length > 0) {
+  // 2. If cached data matches cloud version (and not forcing refresh), USE IT DIRECTLY!
+  if (!forceRefresh && isCloudAvailable && cloudVersion && cached && cached.version && cached.version === cloudVersion && Array.isArray(cached.rows) && cached.rows.length > 0) {
     allRows = deduplicateScoreRows(cached.rows);
     teacherLastSyncedVersion = cached.version;
     showTeacherFreshness(cached.lastUpdatedText || new Date(cached.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), false);

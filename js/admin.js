@@ -438,8 +438,14 @@ function initDashboardEvents() {
   if ($("dashExportMissingBtn")) {
     $("dashExportMissingBtn").onclick = () => exportMissingStudentsCsv();
   }
+  if ($("dashExportMissingPdfBtn")) {
+    $("dashExportMissingPdfBtn").onclick = () => exportMissingStudentsPdf();
+  }
   if ($("dashSummaryExportMissingBtn")) {
     $("dashSummaryExportMissingBtn").onclick = () => exportMissingStudentsCsv();
+  }
+  if ($("dashSummaryExportMissingPdfBtn")) {
+    $("dashSummaryExportMissingPdfBtn").onclick = () => exportMissingStudentsPdf();
   }
 
   if ($("dashRewriteCutoffSelect")) {
@@ -623,10 +629,10 @@ function getDashboardFilteredRows() {
 async function renderExecutiveDashboard() {
   initDashboardEvents();
 
-  // If score rows aren't in memory yet, load them; otherwise ensure cloud version was checked this session
+  // If score rows aren't in memory yet, load them; otherwise check cloud version so stale mobile/desktop caches self-heal
   if (!allScoreRows || !allScoreRows.length) {
     await loadStudentScores();
-  } else if (!_adminLastCheckedCloudVersion && typeof syncAdminScoresWithCloudIfStale === "function") {
+  } else if (typeof syncAdminScoresWithCloudIfStale === "function") {
     syncAdminScoresWithCloudIfStale();
   }
   if (!_studentDirectoryLoaded && typeof loadStudentDirectoryFromCloud === "function") {
@@ -1511,94 +1517,33 @@ function exportMissingStudentsCsv() {
   a.click();
 }
 
-function exportRewriteRosterCsv() {
-  const rewriteExportList = getActionCenterFilteredStudents(dashRewriteStudents || [], false, "rewrite");
-  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
-  if (!rewriteExportList.length) {
-    showToast({
-      type: "warning",
-      title: "No Rewrite Students",
-      message: "No students currently require rewrite under the selected filter and cutoff (≤" + dashRewriteCutoffPct + "%)."
-    });
-    return;
-  }
+function openActionCenterPdfReport(config) {
+  const {
+    docTitle,
+    reportHeading,
+    reportSub,
+    metaItems = [],
+    tableHeaders = [],
+    rowsHtml = [],
+    complianceHtml = "",
+    toastMessage = "Official PDF report opened."
+  } = config || {};
 
-  const dashExportTerm = $("dashFilterTerm") ? $("dashFilterTerm").value : "";
-  const activeTerm = dashExportTerm || (rewriteExportList[0] && rewriteExportList[0].term) || adminCurrentTerm || "Current Academic Term";
-  const conv = getConversionForTerm(activeTerm);
-  const scalingDesc = conv ? `Scaled /${conv.targetMax} from /${conv.originalMax} (Multiplier: ×${(conv.targetMax / conv.originalMax).toFixed(2).replace(/\.00$/, "")})` : "Raw Scores (No scaling configured)";
-  const now = new Date();
-  const dateStr = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
-  const dateFile = now.toISOString().slice(0, 10);
-  const termSlug = activeTerm.replace(/[^a-zA-Z0-9]/g, "_");
+  const safeMetaHtml = metaItems.map(item => `
+      <div class="meta-item">
+        <span class="meta-k">${esc(item.label || "")}</span>
+        <span class="meta-v">${esc(item.value || "")}</span>
+      </div>`).join("");
 
-  const getScopedRewrites = (s) => activeSubFilter
-    ? (s.rewriteSubjects || []).filter(sc => String(sc && sc.subject || "").trim().toUpperCase() === activeSubFilter)
-    : (s.rewriteSubjects || []);
-
-  let totalPapers = 0;
-  rewriteExportList.forEach(s => {
-    totalPapers += getScopedRewrites(s).length;
-  });
-
-  const rowsPdf = [];
-
-  rewriteExportList.forEach((s, idx) => {
-    const sn = idx + 1;
-    const rewriteList = getScopedRewrites(s);
-    const paperCount = rewriteList.length;
-    const paperCountLabel = `${paperCount} Paper${paperCount === 1 ? '' : 's'}`;
-
-    // PDF Grouped Subject List (Clean responsive items)
-    const pdfSubjectListHtml = rewriteList.map(rSub => {
-      const maxMark = rSub.maxMark || getAdminSubjectMaxMark(rSub, s.term || activeTerm) || 20;
-      const scaledVal = (rSub.scaledScore !== undefined && !isNaN(rSub.scaledScore))
-        ? rSub.scaledScore
-        : (rSub.score !== undefined ? rSub.score : rSub.pct);
-      const rawVal = (rSub.rawScore !== undefined && !isNaN(rSub.rawScore))
-        ? rSub.rawScore
-        : scaledVal;
-      const rawMax = rSub.origMax || (conv ? conv.originalMax : 20);
-      const hasConv = (rawMax !== maxMark || rawVal !== scaledVal);
-
-      return `
-        <div class="sub-item-row">
-          <span class="sub-item-name">${esc(rSub.subject || "General")}</span>
-          <span class="sub-item-metrics">
-            <span class="mark-badge">${scaledVal} of ${maxMark}</span>
-            ${hasConv ? `<span class="raw-label">(raw: ${rawVal} of ${rawMax})</span>` : ""}
-          </span>
-        </div>
-      `;
-    }).join("");
-
-    const altClass = (sn % 2 === 0) ? "row-alt" : "";
-
-    rowsPdf.push(`
-      <tr class="${altClass}">
-        <td class="cell-center" style="font-weight:700;color:#64748b;">${sn}</td>
-        <td class="cell-left cell-bold" style="font-size:11.5px;color:#0f172a;">${esc(s.name || "")}</td>
-        <td class="cell-center" style="font-family:Consolas,monospace;color:#475569;font-size:10.5px;">${esc(s.reg || "N/A")}</td>
-        <td class="cell-center" style="font-weight:600;">${esc(s.class || "-")}</td>
-        <td class="cell-center" style="font-weight:600;">${esc(s.arm || "-")}</td>
-        <td class="cell-center"><span class="paper-badge">${paperCountLabel}</span></td>
-        <td class="cell-left" style="padding:6px 10px;">
-          <div class="sub-group-container">
-            ${pdfSubjectListHtml}
-          </div>
-        </td>
-        <td class="cell-center"><span class="status-badge">MANDATORY REWRITE</span></td>
-      </tr>
-    `);
-  });
-
-  const docTitle = `Official_Resit_Report_${termSlug}_cutoff${dashRewriteCutoffPct}pct_${dateFile}`;
+  const headersHtml = tableHeaders.map(th =>
+    `<th${th.width ? ` style="width:${th.width};"` : ""}>${esc(th.label || "")}</th>`
+  ).join("");
 
   const pdfHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>${docTitle}</title>
+  <title>${esc(docTitle || "Official_Report")}</title>
   <style>
     @page {
       size: A4 landscape;
@@ -1898,58 +1843,22 @@ function exportRewriteRosterCsv() {
   <div class="report-page-container">
     <div class="header-banner">
       <div class="school-name">HONEYLAND ACADEMIC PORTAL — EXECUTIVE EXAMINATION SYSTEM</div>
-      <div class="report-heading">OFFICIAL STUDENT EXAMINATION RESIT &amp; ACADEMIC INTERVENTION ROSTER</div>
-      <div class="report-sub">Confidential Record for Class Teachers, Subject HODs &amp; Examination Board</div>
+      <div class="report-heading">${reportHeading || ""}</div>
+      <div class="report-sub">${reportSub || ""}</div>
     </div>
 
-    <div class="meta-grid">
-      <div class="meta-item">
-        <span class="meta-k">Academic Term</span>
-        <span class="meta-v">${esc(activeTerm)}</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-k">Date Generated</span>
-        <span class="meta-v">${esc(dateStr)}</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-k">Resit Benchmark</span>
-        <span class="meta-v">Score ≤ ${dashRewriteCutoffPct}% (Mandatory Retake)</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-k">Score Conversion</span>
-        <span class="meta-v">${esc(scalingDesc)}</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-k">Identified Students</span>
-        <span class="meta-v">${rewriteExportList.length} Students Flagged</span>
-      </div>
-      <div class="meta-item">
-        <span class="meta-k">Total Resit Papers</span>
-        <span class="meta-v">${totalPapers} Papers Scheduled</span>
-      </div>
-    </div>
+    <div class="meta-grid">${safeMetaHtml}</div>
 
     <table class="roster-table">
       <thead>
-        <tr>
-          <th style="width:38px;">S/N</th>
-          <th style="width:240px;">Student Full Name</th>
-          <th style="width:130px;">Registration No</th>
-          <th style="width:80px;">Class</th>
-          <th style="width:80px;">Arm</th>
-          <th style="width:90px;">Papers</th>
-          <th style="width:420px;">Subjects Scheduled for Resit (Exact Mark)</th>
-          <th style="width:130px;">Academic Status</th>
-        </tr>
+        <tr>${headersHtml}</tr>
       </thead>
       <tbody>
-        ${rowsPdf.join("")}
+        ${rowsHtml.join("")}
       </tbody>
     </table>
 
-    <div class="compliance-box">
-      <b>Institutional Policy Directive:</b> Students recorded in this roster scored at or below the institutional resit threshold of <b>${dashRewriteCutoffPct}%</b>. Teachers and subject coordinators are instructed to administer targeted remedial instruction prior to conducting the formal re-examination.
-    </div>
+    <div class="compliance-box">${complianceHtml}</div>
 
     <div class="signature-section">
       <div class="signature-grid">
@@ -1978,7 +1887,7 @@ function exportRewriteRosterCsv() {
         try { window.print(); } catch(e) {}
       }, 450);
     });
-  <\\/script>
+  <` + `/script>
 </body>
 </html>`;
 
@@ -1995,13 +1904,215 @@ function exportRewriteRosterCsv() {
   printWin.document.open();
   printWin.document.write(pdfHtml);
   printWin.document.close();
-  printWin.document.title = docTitle;
+  printWin.document.title = docTitle || "Official_Report";
   printWin.focus();
 
   showToast({
     type: "success",
     title: "PDF Report Opened",
-    message: `Generated official PDF report with ${rewriteExportList.length} students. Choose 'Save as PDF' to save.`
+    message: toastMessage
+  });
+}
+
+function exportMissingStudentsPdf() {
+  const missingList = getActionCenterFilteredStudents(dashMissingStudents || [], false, "missing");
+  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
+  if (!missingList.length) {
+    showToast({
+      type: "info",
+      title: "No Missing Candidates",
+      message: "There are no students with missing exam results under the current scope."
+    });
+    return;
+  }
+
+  const dashExportTerm = $("dashFilterTerm") ? $("dashFilterTerm").value : "";
+  const activeTerm = dashExportTerm || (missingList[0] && missingList[0].term) || adminCurrentTerm || "Current Academic Term";
+  const clsScope = ($("dashActionClassFilter") && $("dashActionClassFilter").value) || ($("dashFilterClass") && $("dashFilterClass").value) || "All Classes";
+  const armScope = ($("dashActionArmFilter") && $("dashActionArmFilter").value) || ($("dashFilterArm") && $("dashFilterArm").value) || "All Arms";
+  const subScope = ($("dashActionSubjectFilter") && $("dashActionSubjectFilter").value) || ($("dashFilterSubject") && $("dashFilterSubject").value) || "All Subjects";
+  const scopeDesc = `${clsScope}${armScope !== "All Arms" ? " · " + armScope : ""} · ${subScope}`;
+
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const dateFile = now.toISOString().slice(0, 10);
+  const termSlug = activeTerm.replace(/[^a-zA-Z0-9]/g, "_");
+
+  const getScopedMissing = (s) => activeSubFilter
+    ? (s.missingSubjects || []).filter(sub => String(sub || "").trim().toUpperCase() === activeSubFilter)
+    : (s.missingSubjects || []);
+
+  let totalMissingPapers = 0;
+  const rowsPdf = [];
+
+  missingList.forEach((s, idx) => {
+    const sn = idx + 1;
+    const missingSubs = getScopedMissing(s);
+    totalMissingPapers += missingSubs.length;
+    const paperCountLabel = `${missingSubs.length} Paper${missingSubs.length === 1 ? "" : "s"}`;
+
+    const pdfSubjectListHtml = missingSubs.map(sub => `
+        <div class="sub-item-row">
+          <span class="sub-item-name">${esc(sub || "General")}</span>
+          <span class="sub-item-metrics">
+            <span class="mark-badge">NOT SAT</span>
+          </span>
+        </div>
+      `).join("");
+
+    const altClass = (sn % 2 === 0) ? "row-alt" : "";
+    rowsPdf.push(`
+      <tr class="${altClass}">
+        <td class="cell-center" style="font-weight:700;color:#64748b;">${sn}</td>
+        <td class="cell-left cell-bold" style="font-size:11.5px;color:#0f172a;">${esc(s.name || "")}</td>
+        <td class="cell-center" style="font-family:Consolas,monospace;color:#475569;font-size:10.5px;">${esc(s.reg || "N/A")}</td>
+        <td class="cell-center" style="font-weight:600;">${esc(s.class || "-")}</td>
+        <td class="cell-center" style="font-weight:600;">${esc(s.arm || "-")}</td>
+        <td class="cell-center"><span class="paper-badge">${paperCountLabel}</span></td>
+        <td class="cell-left" style="padding:6px 10px;">
+          <div class="sub-group-container">
+            ${pdfSubjectListHtml}
+          </div>
+        </td>
+        <td class="cell-center"><span class="status-badge">ABSENT / NOT SAT</span></td>
+      </tr>
+    `);
+  });
+
+  openActionCenterPdfReport({
+    docTitle: `Official_Absentee_Report_${termSlug}_${dateFile}`,
+    reportHeading: "OFFICIAL EXAMINATION ABSENTEE &amp; MISSING RESULTS ROSTER",
+    reportSub: "Confidential Record for Class Teachers, Subject HODs &amp; Examination Board",
+    metaItems: [
+      { label: "Academic Term", value: activeTerm },
+      { label: "Date Generated", value: dateStr },
+      { label: "Filter Scope", value: scopeDesc },
+      { label: "Audit Classification", value: "Enrolled Students With Unwritten Exams" },
+      { label: "Absentee Candidates", value: `${missingList.length} Student${missingList.length === 1 ? "" : "s"} Flagged` },
+      { label: "Total Missing Papers", value: `${totalMissingPapers} Paper${totalMissingPapers === 1 ? "" : "s"} Unwritten` }
+    ],
+    tableHeaders: [
+      { label: "S/N", width: "38px" },
+      { label: "Student Full Name", width: "240px" },
+      { label: "Registration No", width: "130px" },
+      { label: "Class", width: "80px" },
+      { label: "Arm", width: "80px" },
+      { label: "Papers", width: "90px" },
+      { label: "Unwritten / Missing Subject(s)", width: "420px" },
+      { label: "Exam Status", width: "130px" }
+    ],
+    rowsHtml: rowsPdf,
+    complianceHtml: "<b>Institutional Policy Directive:</b> Students recorded in this roster are enrolled for the listed subjects but currently have no recorded examination submission for this term. Class teachers and examination officers are instructed to verify attendance and schedule approved make-up assessments.",
+    toastMessage: `Generated official absentee PDF report with ${missingList.length} student${missingList.length === 1 ? "" : "s"}. Choose 'Save as PDF' to save.`
+  });
+}
+
+function exportRewriteRosterCsv() {
+  const rewriteExportList = getActionCenterFilteredStudents(dashRewriteStudents || [], false, "rewrite");
+  const activeSubFilter = ($("dashActionSubjectFilter") ? $("dashActionSubjectFilter").value : "").trim().toUpperCase();
+  if (!rewriteExportList.length) {
+    showToast({
+      type: "warning",
+      title: "No Rewrite Students",
+      message: "No students currently require rewrite under the selected filter and cutoff (≤" + dashRewriteCutoffPct + "%)."
+    });
+    return;
+  }
+
+  const dashExportTerm = $("dashFilterTerm") ? $("dashFilterTerm").value : "";
+  const activeTerm = dashExportTerm || (rewriteExportList[0] && rewriteExportList[0].term) || adminCurrentTerm || "Current Academic Term";
+  const conv = getConversionForTerm(activeTerm);
+  const scalingDesc = conv ? `Scaled /${conv.targetMax} from /${conv.originalMax} (Multiplier: ×${(conv.targetMax / conv.originalMax).toFixed(2).replace(/\.00$/, "")})` : "Raw Scores (No scaling configured)";
+  const now = new Date();
+  const dateStr = now.toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const dateFile = now.toISOString().slice(0, 10);
+  const termSlug = activeTerm.replace(/[^a-zA-Z0-9]/g, "_");
+
+  const getScopedRewrites = (s) => activeSubFilter
+    ? (s.rewriteSubjects || []).filter(sc => String(sc && sc.subject || "").trim().toUpperCase() === activeSubFilter)
+    : (s.rewriteSubjects || []);
+
+  let totalPapers = 0;
+  rewriteExportList.forEach(s => {
+    totalPapers += getScopedRewrites(s).length;
+  });
+
+  const rowsPdf = [];
+
+  rewriteExportList.forEach((s, idx) => {
+    const sn = idx + 1;
+    const rewriteList = getScopedRewrites(s);
+    const paperCount = rewriteList.length;
+    const paperCountLabel = `${paperCount} Paper${paperCount === 1 ? '' : 's'}`;
+
+    // PDF Grouped Subject List (Clean responsive items)
+    const pdfSubjectListHtml = rewriteList.map(rSub => {
+      const maxMark = rSub.maxMark || getAdminSubjectMaxMark(rSub, s.term || activeTerm) || 20;
+      const scaledVal = (rSub.scaledScore !== undefined && !isNaN(rSub.scaledScore))
+        ? rSub.scaledScore
+        : (rSub.score !== undefined ? rSub.score : rSub.pct);
+      const rawVal = (rSub.rawScore !== undefined && !isNaN(rSub.rawScore))
+        ? rSub.rawScore
+        : scaledVal;
+      const rawMax = rSub.origMax || (conv ? conv.originalMax : 20);
+      const hasConv = (rawMax !== maxMark || rawVal !== scaledVal);
+
+      return `
+        <div class="sub-item-row">
+          <span class="sub-item-name">${esc(rSub.subject || "General")}</span>
+          <span class="sub-item-metrics">
+            <span class="mark-badge">${scaledVal} of ${maxMark}</span>
+            ${hasConv ? `<span class="raw-label">(raw: ${rawVal} of ${rawMax})</span>` : ""}
+          </span>
+        </div>
+      `;
+    }).join("");
+
+    const altClass = (sn % 2 === 0) ? "row-alt" : "";
+
+    rowsPdf.push(`
+      <tr class="${altClass}">
+        <td class="cell-center" style="font-weight:700;color:#64748b;">${sn}</td>
+        <td class="cell-left cell-bold" style="font-size:11.5px;color:#0f172a;">${esc(s.name || "")}</td>
+        <td class="cell-center" style="font-family:Consolas,monospace;color:#475569;font-size:10.5px;">${esc(s.reg || "N/A")}</td>
+        <td class="cell-center" style="font-weight:600;">${esc(s.class || "-")}</td>
+        <td class="cell-center" style="font-weight:600;">${esc(s.arm || "-")}</td>
+        <td class="cell-center"><span class="paper-badge">${paperCountLabel}</span></td>
+        <td class="cell-left" style="padding:6px 10px;">
+          <div class="sub-group-container">
+            ${pdfSubjectListHtml}
+          </div>
+        </td>
+        <td class="cell-center"><span class="status-badge">MANDATORY REWRITE</span></td>
+      </tr>
+    `);
+  });
+
+  openActionCenterPdfReport({
+    docTitle: `Official_Resit_Report_${termSlug}_cutoff${dashRewriteCutoffPct}pct_${dateFile}`,
+    reportHeading: "OFFICIAL STUDENT EXAMINATION RESIT &amp; ACADEMIC INTERVENTION ROSTER",
+    reportSub: "Confidential Record for Class Teachers, Subject HODs &amp; Examination Board",
+    metaItems: [
+      { label: "Academic Term", value: activeTerm },
+      { label: "Date Generated", value: dateStr },
+      { label: "Resit Benchmark", value: `Score ≤ ${dashRewriteCutoffPct}% (Mandatory Retake)` },
+      { label: "Score Conversion", value: scalingDesc },
+      { label: "Identified Students", value: `${rewriteExportList.length} Students Flagged` },
+      { label: "Total Resit Papers", value: `${totalPapers} Papers Scheduled` }
+    ],
+    tableHeaders: [
+      { label: "S/N", width: "38px" },
+      { label: "Student Full Name", width: "240px" },
+      { label: "Registration No", width: "130px" },
+      { label: "Class", width: "80px" },
+      { label: "Arm", width: "80px" },
+      { label: "Papers", width: "90px" },
+      { label: "Subjects Scheduled for Resit (Exact Mark)", width: "420px" },
+      { label: "Academic Status", width: "130px" }
+    ],
+    rowsHtml: rowsPdf,
+    complianceHtml: `<b>Institutional Policy Directive:</b> Students recorded in this roster scored at or below the institutional resit threshold of <b>${dashRewriteCutoffPct}%</b>. Teachers and subject coordinators are instructed to administer targeted remedial instruction prior to conducting the formal re-examination.`,
+    toastMessage: `Generated official PDF report with ${rewriteExportList.length} students. Choose 'Save as PDF' to save.`
   });
 }
 
@@ -3514,10 +3625,27 @@ $("uploadScoresBtn").onclick = async () => {
       });
     }
 
-    // Instantly refresh in-memory scores & UI views without requiring page reload!
+    // Instantly switch to uploaded term & force-refresh in-memory scores & UI views without requiring page reload!
+    adminManuallySelectedTerm = true;
+    adminCurrentTerm = term;
+    _adminLastCheckedCloudVersion = null;
+    _dashFilterLastRowsRef = null;
+    _dashFilterTermSig = "";
+    _dashFilterClassSubSig = "";
+    _dashFilterArmSig = "";
+
     await loadStudentScores(true);
+    const allTermsAfterUpload = [...new Set((allScoreRows || []).map(r => r.term).filter(Boolean))];
+    const matchedUploadedTerm = typeof findMatchingAdminTerm === "function"
+      ? findMatchingAdminTerm(allTermsAfterUpload, term)
+      : null;
+    if (matchedUploadedTerm) adminCurrentTerm = matchedUploadedTerm;
+
     renderUploadTermSelector();
     buildAdminTermTabs();
+    if ($("dashFilterTerm") && adminCurrentTerm) {
+      $("dashFilterTerm").value = adminCurrentTerm;
+    }
     applyScoreFilters();
     if (typeof renderExecutiveDashboard === "function") renderExecutiveDashboard();
     await loadLiveTerms();
@@ -7876,11 +8004,15 @@ function updateAdminFreshness(timeStr, isOffline = false) {
 }
 
 let _adminLastCheckedCloudVersion = null;
+let _adminLastVersionCheckMs = 0;
 let _adminSyncInFlight = null;
 
-async function syncAdminScoresWithCloudIfStale() {
+async function syncAdminScoresWithCloudIfStale(forceCheck = false) {
   if (!window.dbClient || typeof window.dbClient.getVersion !== "function") return false;
   if (_adminSyncInFlight) return _adminSyncInFlight;
+  const nowMs = Date.now();
+  if (!forceCheck && (nowMs - _adminLastVersionCheckMs) < 3000) return false;
+  _adminLastVersionCheckMs = nowMs;
 
   _adminSyncInFlight = (async () => {
     try {
@@ -7903,6 +8035,10 @@ async function syncAdminScoresWithCloudIfStale() {
       const freshRows = await window.dbClient.getScores();
       if (freshRows && freshRows.length > 0) {
         allScoreRows = deduplicateScoreRows(freshRows);
+        _dashFilterLastRowsRef = null;
+        _dashFilterTermSig = "";
+        _dashFilterClassSubSig = "";
+        _dashFilterArmSig = "";
         const now = new Date();
         const timeStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
         const syncedVer = cloudVersion || now.toISOString();
@@ -7911,6 +8047,8 @@ async function syncAdminScoresWithCloudIfStale() {
         updateAdminFreshness(timeStr, false);
         buildAdminTermTabs();
         if (typeof applyScoreFilters === "function") applyScoreFilters();
+        if (typeof loadLiveTerms === "function") loadLiveTerms();
+        if (typeof renderUploadTermSelector === "function") renderUploadTermSelector();
         if ($("paneDashboard") && $("paneDashboard").style.display !== "none" && typeof renderExecutiveDashboard === "function") {
           renderExecutiveDashboard();
         }
@@ -7929,13 +8067,21 @@ async function syncAdminScoresWithCloudIfStale() {
   return _adminSyncInFlight;
 }
 
+function triggerAdminCloudSyncIfVisible(forceCheck = false) {
+  const appEl = typeof $ === "function" ? $("viewApp") : null;
+  if (appEl && appEl.style.display !== "none" && (!document.visibilityState || document.visibilityState === "visible")) {
+    syncAdminScoresWithCloudIfStale(forceCheck);
+  }
+}
+
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("focus", () => {
-    const appEl = typeof $ === "function" ? $("viewApp") : null;
-    if (appEl && appEl.style.display !== "none") {
-      syncAdminScoresWithCloudIfStale();
-    }
+  window.addEventListener("focus", () => triggerAdminCloudSyncIfVisible(true));
+  window.addEventListener("pageshow", () => triggerAdminCloudSyncIfVisible(true));
+  window.addEventListener("online", () => triggerAdminCloudSyncIfVisible(true));
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") triggerAdminCloudSyncIfVisible(true);
   });
+  setInterval(() => triggerAdminCloudSyncIfVisible(false), 15000);
 }
 
 async function loadStudentScores(force = false) {
@@ -7980,14 +8126,24 @@ async function loadStudentScores(force = false) {
       refBtn.innerHTML = "&#8635; Refreshing...";
       refBtn.disabled = true;
     }
-    const freshRows = await window.dbClient.getScores();
+    const [freshRows, remoteVersion] = await Promise.all([
+      window.dbClient.getScores(),
+      typeof window.dbClient.getVersion === "function" ? window.dbClient.getVersion().catch(() => null) : Promise.resolve(null)
+    ]);
 
     if (freshRows && freshRows.length > 0) {
       allScoreRows = deduplicateScoreRows(freshRows);
+      _dashFilterLastRowsRef = null;
+      _dashFilterTermSig = "";
+      _dashFilterClassSubSig = "";
+      _dashFilterArmSig = "";
       const now = new Date();
       const timeStr = now.toLocaleDateString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-      const cloudVersion = now.toISOString();
-      await window.dbClient.setVersion({ lastUpdated: cloudVersion });
+      const cloudVersion = remoteVersion || now.toISOString();
+      if (!remoteVersion) {
+        await window.dbClient.setVersion({ lastUpdated: cloudVersion });
+      }
+      _adminLastCheckedCloudVersion = cloudVersion;
       setCachedScores(allScoreRows, cloudVersion, timeStr);
       updateAdminFreshness(timeStr, false);
       buildAdminTermTabs();

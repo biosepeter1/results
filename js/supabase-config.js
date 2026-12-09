@@ -14,7 +14,11 @@ let _supabaseClient = null;
 function getSupabase() {
   if (!_supabaseClient && window.supabase && SUPABASE_CONFIG.url && SUPABASE_CONFIG.anonKey) {
     try {
-      _supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const noStoreFetch = typeof fetch === "function"
+        ? (input, init) => fetch(input, { ...(init || {}), cache: "no-store" })
+        : undefined;
+      const clientOpts = noStoreFetch ? { global: { fetch: noStoreFetch } } : undefined;
+      _supabaseClient = window.supabase.createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, clientOpts);
     } catch (e) {
       console.warn("Supabase init error:", e);
     }

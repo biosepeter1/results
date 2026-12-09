@@ -696,16 +696,27 @@
                 style="font-size:12px;display:inline-flex;align-items:center;gap:6px;color:#eab308;border-color:rgba(234,179,8,0.35);">
                 <span>View Full Missing List</span> &rarr;
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" id="dashSummaryExportMissingBtn"
-                style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                  stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                <span>Export CSV</span>
-              </button>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="dashSummaryExportMissingBtn"
+                  style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  <span>Export CSV</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="dashSummaryExportMissingPdfBtn"
+                  style="font-size:12px;display:inline-flex;align-items:center;gap:5px;">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                    <polyline points="14 2 14 8 20 8" />
+                  </svg>
+                  <span>Printable Absentee PDF</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -867,8 +878,18 @@
                     Enrolled students who have not written the exam for the filtered subject/class
                   </span>
                 </div>
-                <div style="display:flex;gap:8px;align-items:center;">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                   <button type="button" class="btn btn-secondary btn-sm" id="dashExportMissingBtn"
+                    style="font-size:12px;display:flex;align-items:center;gap:6px;background:var(--surface);">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                      stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                      <polyline points="7 10 12 15 17 10" />
+                      <line x1="12" y1="15" x2="12" y2="3" />
+                    </svg>
+                    Export Absentee Roster (CSV)
+                  </button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="dashExportMissingPdfBtn"
                     style="font-size:12px;display:flex;align-items:center;gap:6px;background:var(--surface);">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                       stroke-linecap="round" stroke-linejoin="round">
@@ -878,7 +899,7 @@
                       <line x1="16" y1="17" x2="8" y2="17" />
                       <polyline points="10 9 9 9 8 9" />
                     </svg>
-                    Export Absentee Roster (CSV)
+                    Download Absentee Report (PDF)
                   </button>
                 </div>
               </div>
@@ -887,10 +908,9 @@
               <div class="dash-student-search-bar"
                 style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-wrap:wrap;">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:1;min-width:260px;">
-                  <input type="search" id="dashStudentSearchInput" name="dash_student_filter"
-                    autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-                    data-lpignore="true" data-1p-ignore="true" readonly
-                    onpointerdown="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')"
+                  <input type="search" id="dashStudentSearchInput" name="dash_student_filter" autocomplete="off"
+                    autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
+                    readonly onpointerdown="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')"
                     placeholder="Quick search student name, reg no, or class..."
                     style="min-width:210px;max-width:280px;flex:1;padding:7px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:13px;">
                   <select id="dashActionClassFilter" aria-label="Filter Action Center by Class"
@@ -905,7 +925,8 @@
                     style="padding:7px 10px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer;max-width:220px;">
                     <option value="">All Subjects</option>
                   </select>
-                  <span id="dashActionMatchCount" style="font-size:12px;color:var(--text-muted);font-weight:600;white-space:nowrap;"></span>
+                  <span id="dashActionMatchCount"
+                    style="font-size:12px;color:var(--text-muted);font-weight:600;white-space:nowrap;"></span>
                 </div>
                 <div style="font-size:12px;color:var(--text-muted);display:flex;align-items:center;gap:6px;">
                   <span style="display:inline-flex;align-items:center;gap:5px;">
@@ -1195,7 +1216,8 @@
             <div class="teacher-search" style="flex:1;min-width:260px">
               <input type="search" class="search-input" id="teacherSearchInput" name="teacher_table_filter"
                 autocomplete="off" data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
-                onfocus="this.removeAttribute('readonly')" placeholder="Filter by teacher name, username, or subject...">
+                onfocus="this.removeAttribute('readonly')"
+                placeholder="Filter by teacher name, username, or subject...">
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <button class="btn btn-secondary btn-sm" id="downloadTeachersExcelBtn" type="button"
@@ -1611,9 +1633,9 @@
               </div>
               <div class="filter-control" style="flex:1.6;min-width:200px">
                 <label for="cbtFilterSearch">SEARCH EXAM OR TEACHER</label>
-                <input id="cbtFilterSearch" name="cbt_exam_filter" type="search" autocomplete="off"
-                  data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
-                  onfocus="this.removeAttribute('readonly')" placeholder="Filter by title, teacher name, subject...">
+                <input id="cbtFilterSearch" name="cbt_exam_filter" type="search" autocomplete="off" data-lpignore="true"
+                  readonly onpointerdown="this.removeAttribute('readonly')" onfocus="this.removeAttribute('readonly')"
+                  placeholder="Filter by title, teacher name, subject...">
               </div>
               <div style="display:flex;align-items:center;padding-bottom:2px">
                 <button type="button" class="btn btn-secondary btn-sm" id="cbtClearFiltersBtn"
@@ -1747,7 +1769,8 @@
                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                   <input type="search" class="search-input" id="cbtSubjectSearchInput" name="cbt_subject_filter"
                     autocomplete="off" data-lpignore="true" readonly onpointerdown="this.removeAttribute('readonly')"
-                    onfocus="this.removeAttribute('readonly')" placeholder="Filter subjects or IDs..." style="width:200px">
+                    onfocus="this.removeAttribute('readonly')" placeholder="Filter subjects or IDs..."
+                    style="width:200px">
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtExportSubjectsJsonBtn"
                     title="Export subjects as JSON for MongoDB Compass">Export subjects.json</button>
                   <button type="button" class="btn btn-secondary btn-sm" id="cbtResetSubjectsBtn"
@@ -2670,9 +2693,9 @@
   <script src="js/mammoth.browser.min.js"
     onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js'"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/supabase-config.js?v=5.2"></script>
+  <script src="js/supabase-config.js?v=5.3"></script>
   <script src="js/cbt-catalog.js?v=5.4"></script>
-  <script src="js/admin.js?v=7.7"></script>
+  <script src="js/admin.js?v=7.9"></script>
 </body>
 
 </html>
